@@ -1,0 +1,4 @@
+requests>=2.31,<3
+PySocks>=1.7.1
+PyYAML>=6.0,<7
+pycountry>=23.12

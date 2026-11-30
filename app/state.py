@@ -1,0 +1,200 @@
+"""Small SQLite state store: TMDB cache, applied decisions, subtitle cooldowns."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+
+class StateError(RuntimeError):
+    """Raised when the SQLite state file cannot be opened."""
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tmdb_cache (
+    media_type TEXT NOT NULL,
+    tmdb_id    TEXT NOT NULL,
+    payload    TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL,
+    PRIMARY KEY (media_type, tmdb_id)
+);
+
+CREATE TABLE IF NOT EXISTS decisions (
+    rating_key        TEXT NOT NULL,
+    part_id           TEXT NOT NULL,
+    title             TEXT,
+    target_lang       TEXT,
+    audio_stream_id   TEXT,
+    subtitle_stream_id TEXT,
+    status            TEXT,
+    detail            TEXT,
+    updated_at        INTEGER NOT NULL,
+    PRIMARY KEY (rating_key, part_id)
+);
+
+CREATE TABLE IF NOT EXISTS subtitle_attempts (
+    rating_key   TEXT PRIMARY KEY,
+    attempted_at INTEGER NOT NULL,
+    result       TEXT
+);
+
+CREATE TABLE IF NOT EXISTS processed_items (
+    rating_key  TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    status      TEXT,
+    updated_at  INTEGER NOT NULL
+);
+"""
+
+
+class State:
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._lock = threading.RLock()
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
+            self._db.row_factory = sqlite3.Row
+            try:
+                self._db.execute("PRAGMA journal_mode=WAL")
+            except sqlite3.DatabaseError:
+                # Network filesystems may not support WAL; the default journal works.
+                pass
+            self._db.executescript(SCHEMA)
+            self._db.commit()
+        except (OSError, sqlite3.Error) as exc:
+            db = getattr(self, "_db", None)
+            if db is not None:
+                try:
+                    db.close()
+                except sqlite3.Error:
+                    pass
+            uid = getattr(os, "getuid", lambda: "?")()
+            gid = getattr(os, "getgid", lambda: "?")()
+            raise StateError(
+                f"Cannot open state database {self.path}: {exc}. "
+                f"Process uid={uid}, gid={gid}. Make sure the parent directory is writable: "
+                f"'chown -R {uid}:{gid} <host config dir>' or set PUID/PGID in .env."
+            ) from exc
+
+    # -- TMDB cache -----------------------------------------------------
+    def get_tmdb(self, media_type: str, tmdb_id: str, max_age_days: int) -> dict | None:
+        cutoff = int(time.time()) - max_age_days * 86400
+        with self._lock:
+            row = self._db.execute(
+                "SELECT payload, fetched_at FROM tmdb_cache WHERE media_type=? AND tmdb_id=?",
+                (media_type, str(tmdb_id)),
+            ).fetchone()
+        if not row or row["fetched_at"] < cutoff:
+            return None
+        try:
+            return json.loads(row["payload"])
+        except json.JSONDecodeError:
+            return None
+
+    def put_tmdb(self, media_type: str, tmdb_id: str, payload: dict) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO tmdb_cache(media_type, tmdb_id, payload, fetched_at)"
+                " VALUES (?, ?, ?, ?)",
+                (media_type, str(tmdb_id), json.dumps(payload, ensure_ascii=False), int(time.time())),
+            )
+            self._db.commit()
+
+    # -- Applied decisions ---------------------------------------------
+    def record_decision(
+        self,
+        rating_key: str,
+        part_id: str,
+        title: str,
+        target_lang: str | None,
+        audio_stream_id: str | None,
+        subtitle_stream_id: str | None,
+        status: str,
+        detail: str = "",
+    ) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO decisions(rating_key, part_id, title, target_lang,"
+                " audio_stream_id, subtitle_stream_id, status, detail, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    str(rating_key),
+                    str(part_id),
+                    title,
+                    target_lang,
+                    None if audio_stream_id is None else str(audio_stream_id),
+                    None if subtitle_stream_id is None else str(subtitle_stream_id),
+                    status,
+                    detail,
+                    int(time.time()),
+                ),
+            )
+            self._db.commit()
+
+    def decisions(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM decisions ORDER BY updated_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    # -- Already processed items ---------------------------------------
+    def is_processed(self, rating_key: str, fingerprint: str) -> bool:
+        return self.is_processed_any(rating_key, {fingerprint})
+
+    def is_processed_any(self, rating_key: str, fingerprints: set[str]) -> bool:
+        if not fingerprints:
+            return False
+        placeholders = ",".join("?" for _ in fingerprints)
+        params = (str(rating_key), *fingerprints)
+        with self._lock:
+            row = self._db.execute(
+                f"SELECT fingerprint FROM processed_items"
+                f" WHERE rating_key=? AND fingerprint IN ({placeholders})",
+                params,
+            ).fetchone()
+        return row is not None
+
+    def mark_processed(self, rating_key: str, fingerprint: str, status: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO processed_items(rating_key, fingerprint, status, updated_at)"
+                " VALUES (?, ?, ?, ?)",
+                (str(rating_key), fingerprint, status, int(time.time())),
+            )
+            self._db.commit()
+
+    def clear_processed(self) -> int:
+        with self._lock:
+            cursor = self._db.execute("DELETE FROM processed_items")
+            self._db.commit()
+        return cursor.rowcount
+
+    # -- Subtitle download cooldown ------------------------------------
+    def subtitle_allowed(self, rating_key: str, cooldown_days: int) -> bool:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT attempted_at FROM subtitle_attempts WHERE rating_key=?",
+                (str(rating_key),),
+            ).fetchone()
+        if not row:
+            return True
+        return row["attempted_at"] < int(time.time()) - cooldown_days * 86400
+
+    def mark_subtitle_attempt(self, rating_key: str, result: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO subtitle_attempts(rating_key, attempted_at, result)"
+                " VALUES (?, ?, ?)",
+                (str(rating_key), int(time.time()), result),
+            )
+            self._db.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()

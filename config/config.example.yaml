@@ -1,0 +1,99 @@
+# Optional file: every value can also be supplied through environment
+# variables (see .env.example). Copy this file to config/config.yaml to use it.
+
+plex:
+  url: http://192.168.1.10:32400
+  token: your-plex-token
+  # Optional: apply the same selection for shared users (each token is that user's token)
+  user_tokens: []
+  #  - name: wife
+  #    token: shared-user-token
+
+tmdb:
+  # v3 API key or v4 read access token
+  token: ""
+  language: en-US
+  cache_days: 30
+
+opensubtitles:
+  api_key: ""
+  username: ""
+  password: ""
+
+audio:
+  # keep - do nothing when the native track is absent
+  # first - use the first non-commentary track
+  fallback: keep
+  # original - use the language detected from TMDB/Plex
+  # fixed - always use the language below
+  mode: original
+  language: ""
+  # Prefer 18+/uncensored/explicit audio tracks over clean ones
+  prefer_adult: true
+  # Criteria are compared left to right; higher wins.
+  # Available: channels, default, bitrate, codec, atmos, selected, index.
+  # index is appended automatically as the final tie-breaker.
+  priority: [channels, default, bitrate, index]
+  codec_priority: [truehd, mlp, dts-hd, dts, dca, eac3, ac3, aac, opus, flac, mp3]
+
+subtitles:
+  language: ru
+  # always - show Russian subtitles even for Russian audio
+  # foreign_only - only when the audio language differs from Russian
+  mode: always
+  download: true
+  # Accept forced-only subtitles instead of downloading full ones
+  accept_forced_fallback: false
+  # Plex often marks externally loaded subtitles as "Unknown".
+  # true - treat non-forced unknown subtitle tracks as correct and do not download
+  trust_unknown: true
+  # auto - sidecar when the media path is mapped, otherwise upload via Plex
+  upload_mode: auto
+  cooldown_days: 7
+  convert_to_utf8: true
+  refresh_timeout: 25
+
+# Host path -> container path. Required for writing .ru.srt next to the video.
+# Without a mapping the app uploads subtitles through the Plex API instead.
+paths:
+  mappings:
+    - from: "M:\\Media"
+      to: /media
+    # - from: /volume1/media
+    #   to: /media
+
+libraries:
+  include: []   # e.g. ["Movies", "TV Shows"]
+  exclude: []   # e.g. ["Kids Movies"]
+
+language:
+  # Force the language for tricky titles (anime, co-productions).
+  overrides: []
+  #  - match: "Squid Game"
+  #    lang: ko
+  #  - guid: "tmdb://87108"
+  #    lang: ko
+  country_map: {}
+
+scan:
+  # false = dry-run (report only). Set to true to actually change tracks.
+  apply: false
+  interval_minutes: 60
+  recent_days: 0
+  page_size: 200
+  ignore_labels: ["PNA_IGNORE"]
+  # auto - fetch full metadata only when the list response has no streams
+  fetch_details: auto
+
+webui:
+  enabled: true
+  host: 0.0.0.0
+  port: 8099
+  # Optional HTTP Basic password (username is ignored)
+  password: ""
+
+media_root: /media
+state_path: /config/state.db
+# Settings saved from the web UI (highest priority, overrides .env values)
+ui_settings_path: /config/ui-settings.yaml
+log_level: INFO

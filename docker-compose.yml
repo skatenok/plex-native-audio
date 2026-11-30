@@ -1,0 +1,46 @@
+services:
+  plex-native-audio:
+    build:
+      context: .
+    image: ${DOCKERHUB_USER:-local}/plex-native-audio:${TAG:-latest}
+    container_name: plex-native-audio
+    restart: unless-stopped
+    environment:
+      PLEX_URL: ${PLEX_URL:-}
+      PLEX_TOKEN: ${PLEX_TOKEN:-}
+      TMDB_TOKEN: ${TMDB_TOKEN:-}
+      OPENSUBTITLES_API_KEY: ${OPENSUBTITLES_API_KEY:-}
+      OPENSUBTITLES_USERNAME: ${OPENSUBTITLES_USERNAME:-}
+      OPENSUBTITLES_PASSWORD: ${OPENSUBTITLES_PASSWORD:-}
+      APPLY: ${APPLY:-false}
+      SUBTITLE_LANG: ${SUBTITLE_LANG:-ru}
+      SUBTITLE_MODE: ${SUBTITLE_MODE:-always}
+      SUBTITLE_DOWNLOAD: ${SUBTITLE_DOWNLOAD:-true}
+      SUBTITLE_TRUST_UNKNOWN: ${SUBTITLE_TRUST_UNKNOWN:-true}
+      SUBTITLE_UPLOAD_MODE: ${SUBTITLE_UPLOAD_MODE:-auto}
+      SCAN_INTERVAL_MINUTES: ${SCAN_INTERVAL_MINUTES:-60}
+      SCAN_RECENT_DAYS: ${SCAN_RECENT_DAYS:-0}
+      IGNORE_LABELS: ${IGNORE_LABELS:-PNA_IGNORE}
+      AUDIO_MODE: ${AUDIO_MODE:-original}
+      AUDIO_LANGUAGE: ${AUDIO_LANGUAGE:-}
+      AUDIO_PREFER_ADULT: ${AUDIO_PREFER_ADULT:-true}
+      WEBUI_ENABLED: ${WEBUI_ENABLED:-true}
+      WEBUI_PORT: ${WEBUI_PORT:-8099}
+      WEBUI_PASSWORD: ${WEBUI_PASSWORD:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      FORCE_IPV4: ${FORCE_IPV4:-false}
+      SOCKS5_PROXY: ${SOCKS5_PROXY:-}
+      SOCKS5_USERNAME: ${SOCKS5_USERNAME:-}
+      SOCKS5_PASSWORD: ${SOCKS5_PASSWORD:-}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+      STATE_PATH: /config/state.db
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Moscow}
+    volumes:
+      - ${CONFIG_DIR:-./config}:/config
+      - ${MEDIA_PATH:-./media}:/media
+    ports:
+      - "${WEBUI_PORT:-8099}:${WEBUI_PORT:-8099}"

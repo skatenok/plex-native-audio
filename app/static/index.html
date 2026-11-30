@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plex Native Audio</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0f1115;
+    --card: #171a21;
+    --muted: #8b93a7;
+    --text: #e8ebf2;
+    --accent: #4f8cff;
+    --accent-2: #2f6fd6;
+    --border: #262b36;
+    --ok: #35c27a;
+    --warn: #e0a23c;
+    --err: #e05a5a;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f2f4f8;
+      --card: #ffffff;
+      --muted: #667085;
+      --text: #1a1f2b;
+      --border: #dde2ea;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: clamp(16px, 3vw, 28px) clamp(12px, 3vw, 20px) 60px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+  h1 { font-size: clamp(19px, 3.2vw, 22px); margin: 0; letter-spacing: .2px; }
+  h2 { font-size: 16px; margin: 0 0 14px; }
+  h3 { font-size: 14px; margin: 22px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: clamp(14px, 2.4vw, 20px);
+    margin-bottom: 18px;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 18px; }
+  label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+  input[type=number], input[type=text], select {
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+  }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .switch-row { flex-direction: row; align-items: center; gap: 12px; color: var(--text); font-size: 15px; grid-column: 1 / -1; }
+  .switch-row input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
+  .msg { min-height: 18px; font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+  .msg.error { color: var(--err); }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .row select { max-width: 280px; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  button {
+    border: 0;
+    border-radius: 9px;
+    padding: 10px 16px;
+    background: var(--accent);
+    color: #fff;
+    font: 600 14px/1 system-ui, inherit;
+    cursor: pointer;
+  }
+  button:hover { background: var(--accent-2); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  button.secondary:hover { border-color: var(--accent); }
+  button.apply { background: var(--ok); }
+  button.tiny { padding: 4px 8px; font-size: 12px; }
+  .priority { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+  .priority li {
+    display: flex; align-items: center; gap: 8px;
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;
+  }
+  .priority li .name { flex: 1; }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    background: rgba(79,140,255,.15); color: var(--accent); font-size: 12px;
+  }
+  .badge.ok { background: rgba(53,194,122,.15); color: var(--ok); }
+  .status { font-size: 13px; color: var(--muted); }
+  .status.running { color: var(--warn); }
+  .status.error { color: var(--err); }
+  .list-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .top-actions { margin: 0 0 4px; }
+  .table-wrap { width: 100%; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { text-align: left; padding: 10px 8px; border-top: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  th.pick, td.pick { width: 42px; text-align: center; padding-left: 0; padding-right: 0; }
+  td.pick input, th.pick input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+  th.exclude, td.exclude { width: 92px; text-align: center; }
+  td.exclude input { width: 18px; height: 18px; accent-color: var(--warn); cursor: pointer; }
+  td.title { width: 42%; font-weight: 600; }
+  td.changes ul { margin: 0; padding-left: 16px; }
+  td.changes li { margin: 2px 0; }
+  tr.group-row td { background: rgba(127, 127, 127, .06); }
+  tr.group-row td.group-title { font-weight: 600; cursor: pointer; user-select: none; }
+  .group-title .chevron {
+    display: inline-block;
+    width: 18px;
+    color: var(--muted);
+    transition: color .15s ease, transform .15s ease;
+  }
+  tr.group-row:hover .chevron { color: var(--accent); transform: translateX(2px); }
+  tr.episode-row td { background: rgba(127, 127, 127, .025); }
+  tr.episode-row td.pick { padding-left: 22px; }
+  tr.episode-row td.title { position: relative; padding-left: 18px; }
+  tr.episode-row td.title::before {
+    content: "";
+    position: absolute;
+    left: -6px;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--border);
+  }
+  .group-changes { font-weight: 400; }
+  .empty { color: var(--muted); padding: 12px 0; }
+  .apply-errors {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .apply-errors h3 { margin: 0 0 8px; color: var(--err); }
+  .apply-errors ul { margin: 0; padding-left: 18px; }
+  .apply-errors li { margin: 5px 0; }
+  .apply-errors .err-title { font-weight: 600; }
+  .apply-errors .err-detail { color: var(--muted); font-size: 13px; }
+  footer { color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  details { margin-top: 14px; color: var(--muted); font-size: 13px; }
+  details summary { cursor: pointer; }
+  details input { margin-top: 8px; }
+
+  @media (max-width: 760px) {
+    main { padding-left: 10px; padding-right: 10px; }
+    .grid { grid-template-columns: 1fr; }
+    .switch-row { grid-column: auto; }
+    .actions button { flex: 1 1 100%; }
+    .table-wrap { overflow: visible; }
+    table, thead, tbody, tr, td { display: block; width: 100%; }
+    thead { display: none; }
+    tbody tr { border-top: 1px solid var(--border); padding: 10px 0; }
+    tbody tr:first-child { border-top: 0; }
+    tbody tr { display: grid; grid-template-columns: 30px 1fr 34px; }
+    tbody td { border: 0; padding: 3px 0; }
+    td.pick { grid-column: 1; grid-row: 1; width: auto; }
+    td.title { grid-column: 2; grid-row: 1; width: auto; }
+    td.exclude { grid-column: 3; grid-row: 1; width: auto; }
+    td.changes { grid-column: 2 / 4; grid-row: 2; }
+    td.group-title { grid-column: 2; grid-row: 1; }
+    tr.group-row td.group-title { grid-column: 2; }
+    tr.group-row td.group-changes { grid-column: 2 / 4; grid-row: 2; }
+    tr.group-row td.exclude { grid-column: 3; }
+    tr.episode-row td.pick { padding-left: 18px; }
+    td.changes ul { padding-left: 14px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Plex Native Audio</h1>
+    <div id="status" class="status">Загрузка…</div>
+  </header>
+
+  <section class="card" id="changesCard">
+    <div class="list-head">
+      <h2>Изменения</h2>
+      <span id="pendingCount" class="badge">0</span>
+    </div>
+    <div class="actions top-actions">
+      <button id="scan" type="button">Сканировать сейчас</button>
+      <button id="refresh" class="secondary" type="button">Обновить</button>
+    </div>
+    <p class="hint" id="listHint">Нажмите «Сканировать сейчас», чтобы построить список. Уже обработанные тайтлы повторно не сканируются.</p>
+    <div id="empty" class="empty">Изменений нет</div>
+    <div class="table-wrap">
+      <table id="pendingTable" style="display:none">
+        <thead>
+          <tr>
+            <th class="pick"><input type="checkbox" id="selectAll" title="Выбрать все"></th>
+            <th>Тайтл</th>
+            <th>Что меняется</th>
+            <th class="exclude">Исключить</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button id="apply" class="apply" type="button" disabled>Применить изменения</button>
+    </div>
+    <div id="applyErrors" class="apply-errors" style="display:none">
+      <h3 id="applyErrorsTitle">Ошибки применения</h3>
+      <ul id="applyErrorList"></ul>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Настройки</h2>
+    <div class="grid">
+      <label class="switch-row">
+        <input type="checkbox" id="autoApply">
+        <span>Автоматически применять изменения</span>
+      </label>
+      <p class="hint" id="applyHint">Выключено: изменения собираются в списке сверху и применяются вручную.</p>
+
+      <label class="switch-row">
+        <input type="checkbox" id="subtitlesSameLanguage">
+        <span>Субтитры, даже если язык аудио совпадает с языком субтитров</span>
+      </label>
+      <p class="hint" id="sameLangHint">Если выключено, субтитры ставятся только когда язык аудио отличается от языка субтитров.</p>
+
+      <label class="switch-row">
+        <input type="checkbox" id="trustUnknownSubtitles">
+        <span>Считать субтитры с языком «Unknown» правильными</span>
+      </label>
+      <p class="hint">Plex так помечает внешние субтитры без языкового кода. Если включено, дубль не скачивается.</p>
+
+      <label>Интервал сканирования, мин
+        <input type="number" id="interval" min="1" max="1440">
+        <span class="hint">При старте контейнера скан не запускается — только по кнопке или через этот интервал.</span>
+      </label>
+      <label>Только новые за N дней
+        <input type="number" id="recentDays" min="0" max="3650">
+        <span class="hint">0 — вся библиотека</span>
+      </label>
+      <label>Язык аудиодорожки
+        <select id="audioMode">
+          <option value="original">Оригинальный язык тайтла</option>
+          <option value="fixed">Фиксированный язык</option>
+        </select>
+      </label>
+      <label id="audioLangRow">Язык аудио
+        <input type="text" id="audioLanguage" list="langs" placeholder="ru">
+      </label>
+      <label class="switch-row">
+        <input type="checkbox" id="preferAdultTracks">
+        <span>Предпочитать дорожки 18+ / uncensored</span>
+      </label>
+      <p class="hint">Если включено, дорожка с меткой 18+, uncensored или explicit остаётся выбранной и не заменяется обычной.</p>
+      <label>Язык субтитров
+        <input type="text" id="subtitleLanguage" list="langs" placeholder="ru">
+      </label>
+      <label>Метки-исключения
+        <input type="text" id="ignoreLabels" placeholder="PNA_IGNORE, SKIP_ME">
+        <span class="hint">Через запятую. Тайтлы и сериалы с любой из этих меток пропускаются.</span>
+      </label>
+    </div>
+
+    <h3>Приоритет выбора аудиодорожки</h3>
+    <p class="hint">Сверху — важнее. «Порядок в файле» добавляется автоматически, если его нет в списке.</p>
+    <ul id="priorityList" class="priority"></ul>
+    <div class="row">
+      <select id="priorityAdd"></select>
+      <button id="addPriority" class="secondary" type="button">Добавить критерий</button>
+    </div>
+
+    <details>
+      <summary>Приоритет кодеков</summary>
+      <input type="text" id="codecPriority" placeholder="truehd, dts-hd, dts, eac3, ac3, aac">
+      <p class="hint">Через запятую, от лучшего к худшему. Используется, если в приоритете есть «Кодек».</p>
+    </details>
+
+    <div class="actions">
+      <button id="save" type="button">Сохранить настройки</button>
+    </div>
+    <p id="saveMsg" class="msg"></p>
+  </section>
+
+  <footer>
+    <span id="meta"></span>
+    <span>Plex Native Audio</span>
+  </footer>
+</main>
+
+<datalist id="langs">
+  <option value="ru">Русский</option>
+  <option value="en">Английский</option>
+  <option value="uk">Украинский</option>
+  <option value="be">Белорусский</option>
+  <option value="kk">Казахский</option>
+  <option value="de">Немецкий</option>
+  <option value="fr">Французский</option>
+  <option value="es">Испанский</option>
+  <option value="it">Итальянский</option>
+  <option value="pt">Португальский</option>
+  <option value="pl">Польский</option>
+  <option value="cs">Чешский</option>
+  <option value="sk">Словацкий</option>
+  <option value="hu">Венгерский</option>
+  <option value="ro">Румынский</option>
+  <option value="bg">Болгарский</option>
+  <option value="sr">Сербский</option>
+  <option value="hr">Хорватский</option>
+  <option value="sl">Словенский</option>
+  <option value="el">Греческий</option>
+  <option value="tr">Турецкий</option>
+  <option value="he">Иврит</option>
+  <option value="ar">Арабский</option>
+  <option value="fa">Персидский</option>
+  <option value="hi">Хинди</option>
+  <option value="zh">Китайский</option>
+  <option value="ja">Японский</option>
+  <option value="ko">Корейский</option>
+  <option value="th">Тайский</option>
+  <option value="vi">Вьетнамский</option>
+  <option value="id">Индонезийский</option>
+  <option value="sv">Шведский</option>
+  <option value="no">Норвежский</option>
+  <option value="da">Датский</option>
+  <option value="fi">Финский</option>
+  <option value="nl">Нидерландский</option>
+  <option value="et">Эстонский</option>
+  <option value="lv">Латышский</option>
+  <option value="lt">Литовский</option>
+</datalist>
+
+<script>
+const STATUS_LABELS = {
+  "subs-missing": "субтитры не найдены",
+  "audio-missing": "нет аудиодорожки",
+  "no-language": "язык не определён",
+  "no-media": "нет медиафайлов",
+  "not-found": "тайтл не найден",
+  "error": "ошибка",
+  "downloaded": "субтитры скачаны, ожидают индексации"
+};
+
+const LABELS = {
+  channels: "Больше каналов",
+  default: "Default-флаг",
+  bitrate: "Битрейт",
+  codec: "Кодек (по списку)",
+  atmos: "Atmos",
+  selected: "Текущий выбор",
+  index: "Порядок в файле"
+};
+const ALL_FIELDS = Object.keys(LABELS);
+
+const el = (id) => document.getElementById(id);
+let appState = null;
+let priority = [];
+let formDirty = false;
+const deselected = new Set();
+const excluded = new Set();
+const expandedGroups = new Set();
+let lastScanAt = null;
+
+function setStatus(text, cls) {
+  const node = el("status");
+  node.textContent = text;
+  node.className = "status" + (cls ? " " + cls : "");
+}
+
+function formatTime(epoch) {
+  if (!epoch) return "—";
+  return new Date(epoch * 1000).toLocaleString("ru-RU");
+}
+
+function markDirty() { formDirty = true; }
+
+function fillForm(settings) {
+  el("autoApply").checked = !!settings.auto_apply;
+  el("interval").value = settings.interval_minutes;
+  el("recentDays").value = settings.recent_days;
+  el("audioMode").value = settings.audio_mode;
+  el("audioLanguage").value = settings.audio_language || "";
+  el("preferAdultTracks").checked = !!settings.prefer_adult_tracks;
+  el("subtitleLanguage").value = settings.subtitle_language || "ru";
+  el("subtitlesSameLanguage").checked = !!settings.subtitles_same_language;
+  el("trustUnknownSubtitles").checked = !!settings.trust_unknown_subtitles;
+  el("ignoreLabels").value = (settings.ignore_labels || []).join(", ");
+  el("codecPriority").value = (settings.codec_priority || []).join(", ");
+  priority = settings.priority.slice();
+  renderPriority();
+  updateAudioLanguageVisibility();
+  formDirty = false;
+}
+
+function renderPriority() {
+  const list = el("priorityList");
+  list.innerHTML = "";
+  priority.forEach((field, index) => {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = LABELS[field] || field;
+    li.appendChild(name);
+
+    const up = document.createElement("button");
+    up.type = "button"; up.className = "secondary tiny"; up.textContent = "↑";
+    up.disabled = index === 0;
+    up.onclick = () => { [priority[index - 1], priority[index]] = [priority[index], priority[index - 1]]; markDirty(); renderPriority(); };
+
+    const down = document.createElement("button");
+    down.type = "button"; down.className = "secondary tiny"; down.textContent = "↓";
+    down.disabled = index === priority.length - 1;
+    down.onclick = () => { [priority[index + 1], priority[index]] = [priority[index], priority[index + 1]]; markDirty(); renderPriority(); };
+
+    const remove = document.createElement("button");
+    remove.type = "button"; remove.className = "secondary tiny"; remove.textContent = "×";
+    remove.disabled = field === "index";
+    remove.onclick = () => { priority.splice(index, 1); markDirty(); renderPriority(); };
+
+    li.append(up, down, remove);
+    list.appendChild(li);
+  });
+  renderPriorityAdd();
+}
+
+function renderPriorityAdd() {
+  const select = el("priorityAdd");
+  const unused = ALL_FIELDS.filter((field) => !priority.includes(field));
+  select.innerHTML = "";
+  for (const field of unused) {
+    const option = document.createElement("option");
+    option.value = field;
+    option.textContent = LABELS[field];
+    select.appendChild(option);
+  }
+  el("addPriority").disabled = unused.length === 0;
+}
+
+function updateAudioLanguageVisibility() {
+  const fixed = el("audioMode").value === "fixed";
+  el("audioLangRow").style.display = fixed ? "" : "none";
+}
+
+function itemKey(item) {
+  return String(item.rating_key);
+}
+
+function selectionFor(items) {
+  let selected = 0;
+  let excludedCount = 0;
+  for (const item of items) {
+    if (excluded.has(itemKey(item))) excludedCount += 1;
+    else if (!deselected.has(itemKey(item))) selected += 1;
+  }
+  return { selected, excluded: excludedCount, total: items.length };
+}
+
+function rerenderPending() {
+  if (!appState) return;
+  renderPending(appState.pending || [], appState.settings, appState.task || {});
+}
+
+function makePickCell(item, settings, task) {
+  const key = itemKey(item);
+  const pickCell = document.createElement("td");
+  pickCell.className = "pick";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = !excluded.has(key) && !deselected.has(key);
+  checkbox.disabled = !!task.running || settings.auto_apply || excluded.has(key);
+  checkbox.title = "Применять изменения";
+  checkbox.addEventListener("change", () => {
+    if (checkbox.checked) deselected.delete(key);
+    else deselected.add(key);
+    rerenderPending();
+  });
+  pickCell.addEventListener("click", (event) => {
+    if (event.target === checkbox || checkbox.disabled) return;
+    checkbox.checked = !checkbox.checked;
+    checkbox.dispatchEvent(new Event("change"));
+  });
+  pickCell.appendChild(checkbox);
+  return pickCell;
+}
+
+function makeExcludeCell(item, settings, task) {
+  const key = itemKey(item);
+  const cell = document.createElement("td");
+  cell.className = "exclude";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = excluded.has(key);
+  checkbox.disabled = !!task.running || settings.auto_apply;
+  checkbox.title = "Исключить из списка и дальнейших сканирований";
+  checkbox.addEventListener("change", () => {
+    if (checkbox.checked) excluded.add(key);
+    else excluded.delete(key);
+    rerenderPending();
+  });
+  cell.addEventListener("click", (event) => {
+    if (event.target === checkbox || checkbox.disabled) return;
+    checkbox.checked = !checkbox.checked;
+    checkbox.dispatchEvent(new Event("change"));
+  });
+  cell.appendChild(checkbox);
+  return cell;
+}
+
+function makeItemRow(item, settings, task, indented) {
+  const tr = document.createElement("tr");
+  if (indented) tr.className = "episode-row";
+
+  const titleCell = document.createElement("td");
+  titleCell.className = "title";
+  titleCell.textContent = item.title;
+
+  const changesCell = document.createElement("td");
+  changesCell.className = "changes";
+  const ul = document.createElement("ul");
+  for (const change of item.changes) {
+    const li = document.createElement("li");
+    li.textContent = change;
+    ul.appendChild(li);
+  }
+  changesCell.appendChild(ul);
+  if (item.applied) {
+    const badge = document.createElement("span");
+    badge.className = "badge ok";
+    badge.textContent = "применено";
+    changesCell.appendChild(badge);
+  }
+
+  tr.append(
+    makePickCell(item, settings, task),
+    titleCell,
+    changesCell,
+    makeExcludeCell(item, settings, task)
+  );
+  return tr;
+}
+
+function commonChanges(items) {
+  if (!items.length) return null;
+  const first = items[0].changes || [];
+  if (!first.length) return null;
+  for (const item of items) {
+    const changes = item.changes || [];
+    if (changes.length !== first.length) return null;
+    for (let index = 0; index < changes.length; index += 1) {
+      if (changes[index] !== first[index]) return null;
+    }
+  }
+  return first;
+}
+
+function makeGroupHeader(group, settings, task, pending) {
+  const { selected, total, excluded: excludedCount } = selectionFor(group.items);
+  const available = total - excludedCount;
+  const expanded = expandedGroups.has(group.key);
+
+  const row = document.createElement("tr");
+  row.className = "group-row";
+
+  const pickCell = document.createElement("td");
+  pickCell.className = "pick";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = available > 0 && selected === available;
+  checkbox.indeterminate = selected > 0 && selected < available;
+  checkbox.disabled = !!task.running || settings.auto_apply || available === 0;
+  checkbox.title = "Выбрать весь сезон";
+  checkbox.addEventListener("change", () => {
+    const target = checkbox.checked;
+    group.items.forEach((item) => {
+      const key = itemKey(item);
+      if (excluded.has(key)) return;
+      if (target) deselected.delete(key);
+      else deselected.add(key);
+    });
+    rerenderPending();
+  });
+  pickCell.addEventListener("click", (event) => {
+    if (event.target === checkbox || checkbox.disabled) return;
+    event.stopPropagation();
+    checkbox.checked = !checkbox.checked;
+    checkbox.dispatchEvent(new Event("change"));
+  });
+  pickCell.appendChild(checkbox);
+
+  const titleCell = document.createElement("td");
+  titleCell.className = "group-title";
+  const chevron = document.createElement("span");
+  chevron.className = "chevron";
+  chevron.textContent = expanded ? "▾" : "▸";
+  const excludedText = excludedCount ? ` · исключено ${excludedCount}` : "";
+  const titleText = document.createElement("span");
+  titleText.textContent = `${group.show} — Сезон ${group.season} · ${total} сер. · выбрано ${selected}/${available}${excludedText}`;
+  titleCell.append(chevron, titleText);
+
+  const changesCell = document.createElement("td");
+  changesCell.className = "changes group-changes";
+  const shared = commonChanges(group.items);
+  if (shared) {
+    const list = document.createElement("ul");
+    for (const change of shared) {
+      const li = document.createElement("li");
+      li.textContent = change;
+      list.appendChild(li);
+    }
+    changesCell.appendChild(list);
+  }
+
+  const excludeCell = document.createElement("td");
+  excludeCell.className = "exclude";
+  const excludeBox = document.createElement("input");
+  excludeBox.type = "checkbox";
+  excludeBox.checked = total > 0 && excludedCount === total;
+  excludeBox.indeterminate = excludedCount > 0 && excludedCount < total;
+  excludeBox.disabled = !!task.running || settings.auto_apply;
+  excludeBox.title = "Исключить весь сезон";
+  excludeBox.addEventListener("change", () => {
+    const target = excludeBox.checked;
+    group.items.forEach((item) => {
+      const key = itemKey(item);
+      if (target) excluded.add(key);
+      else excluded.delete(key);
+    });
+    rerenderPending();
+  });
+  excludeCell.addEventListener("click", (event) => {
+    if (event.target === excludeBox || excludeBox.disabled) return;
+    event.stopPropagation();
+    excludeBox.checked = !excludeBox.checked;
+    excludeBox.dispatchEvent(new Event("change"));
+  });
+  excludeCell.appendChild(excludeBox);
+
+  row.append(pickCell, titleCell, changesCell, excludeCell);
+  row.addEventListener("click", (event) => {
+    if (event.target.closest(".pick, .exclude")) return;
+    if (expanded) expandedGroups.delete(group.key);
+    else expandedGroups.add(group.key);
+    rerenderPending();
+  });
+  return row;
+}
+
+function renderPending(pending, settings, task) {
+  const table = el("pendingTable");
+  const body = table.querySelector("tbody");
+  const empty = el("empty");
+  body.innerHTML = "";
+  el("pendingCount").textContent = String(pending.length);
+
+  const groups = new Map();
+  const movies = [];
+  for (const item of pending) {
+    if (item.kind === "episode") {
+      const show = item.show_title || "Сериал";
+      const season = Number(item.season || 0);
+      const key = `${show}\u0000${season}`;
+      if (!groups.has(key)) groups.set(key, { key, show, season, items: [] });
+      groups.get(key).items.push(item);
+    } else {
+      movies.push(item);
+    }
+  }
+
+  for (const key of Array.from(deselected)) {
+    if (!pending.some((item) => itemKey(item) === key)) deselected.delete(key);
+  }
+  for (const key of Array.from(excluded)) {
+    if (!pending.some((item) => itemKey(item) === key)) excluded.delete(key);
+  }
+  for (const key of Array.from(expandedGroups)) {
+    if (!groups.has(key)) expandedGroups.delete(key);
+  }
+
+  const sortedGroups = Array.from(groups.values()).sort(
+    (a, b) => a.show.localeCompare(b.show, "ru") || a.season - b.season
+  );
+  for (const group of sortedGroups) {
+    group.items.sort((a, b) => Number(a.episode || 0) - Number(b.episode || 0));
+    body.appendChild(makeGroupHeader(group, settings, task, pending));
+    if (expandedGroups.has(group.key)) {
+      for (const item of group.items) {
+        body.appendChild(makeItemRow(item, settings, task, true));
+      }
+    }
+  }
+
+  movies.sort((a, b) => String(a.title).localeCompare(String(b.title), "ru"));
+  for (const item of movies) {
+    body.appendChild(makeItemRow(item, settings, task, false));
+  }
+
+  table.style.display = pending.length ? "" : "none";
+  empty.style.display = pending.length ? "none" : "";
+
+  el("scan").disabled = !!task.running;
+  el("save").disabled = !!task.running;
+  updateApplyButton(settings, pending, task);
+
+  let hint = "Нажмите «Сканировать сейчас», чтобы построить список. Уже обработанные тайтлы повторно не сканируются.";
+  if (task.running) {
+    hint = "Идёт сканирование. Список обновится автоматически.";
+  } else if (pending.length) {
+    hint = settings.auto_apply
+      ? "Авто-применение включено. Ниже — изменения, которые уже применены автоматически."
+      : "Сезоны свёрнуты — нажмите на сезон, чтобы раскрыть серии. Снимите галочки с того, что не нужно применять, и нажмите кнопку.";
+  }
+  el("listHint").textContent = hint;
+}
+
+function updateApplyButton(settings, pending, task) {
+  const { selected, excluded: excludedCount } = selectionFor(pending);
+  const available = pending.length - excludedCount;
+  if (selected > 0) {
+    el("apply").textContent = `Применить изменения (${selected})`;
+  } else if (excludedCount > 0) {
+    el("apply").textContent = `Исключить из сканирования (${excludedCount})`;
+  } else {
+    el("apply").textContent = "Применить изменения";
+  }
+  el("apply").disabled =
+    !!task.running ||
+    settings.auto_apply ||
+    pending.length === 0 ||
+    (selected === 0 && excludedCount === 0);
+
+  const selectAll = el("selectAll");
+  selectAll.disabled = !!task.running || settings.auto_apply || available === 0;
+  selectAll.checked = available > 0 && selected === available;
+  selectAll.indeterminate = selected > 0 && selected < available;
+}
+
+function renderApplyErrors(lastApply, task) {
+  const box = el("applyErrors");
+  const list = el("applyErrorList");
+  const title = el("applyErrorsTitle");
+  list.innerHTML = "";
+
+  const errors = lastApply && lastApply.errors ? lastApply.errors.slice() : [];
+  if (task && task.action === "apply" && task.status === "error" && task.error) {
+    errors.push({
+      title: "Применение изменений",
+      status: "error",
+      notes: [task.error],
+    });
+  }
+  if (!errors.length) {
+    box.style.display = "none";
+    return;
+  }
+
+  title.textContent = `Ошибки применения (${errors.length})`;
+  for (const error of errors) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "err-title";
+    name.textContent = error.title || "Тайтл";
+    const detail = document.createElement("span");
+    detail.className = "err-detail";
+    const notes = (error.notes || []).filter(Boolean);
+    const status = STATUS_LABELS[error.status] || error.status || "ошибка";
+    detail.textContent = ` — ${status}${notes.length ? ": " + notes.join("; ") : ""}`;
+    li.append(name, detail);
+    list.appendChild(li);
+  }
+  box.style.display = "";
+}
+
+function renderTask(task) {
+  if (task.running) {
+    const label = task.action === "apply" ? "Применение" : "Сканирование";
+    const progress = task.total ? ` ${task.progress}/${task.total}` : "";
+    setStatus(`${label}${progress}…`, "running");
+    return;
+  }
+  if (task.status === "error") {
+    setStatus(task.error || task.message || "Ошибка", "error");
+    return;
+  }
+  if (task.message) {
+    setStatus(task.message);
+    return;
+  }
+  setStatus("Готово");
+}
+
+function renderState(state) {
+  appState = state;
+  if (state.last_scan_at !== lastScanAt) {
+    lastScanAt = state.last_scan_at;
+    deselected.clear();
+    expandedGroups.clear();
+  }
+  const settings = state.settings;
+  if (!formDirty) {
+    fillForm(settings);
+    el("autoApply").checked = !!settings.auto_apply;
+  }
+  el("applyHint").textContent = settings.auto_apply
+    ? "Включено: при каждом сканировании изменения применяются автоматически."
+    : "Выключено: изменения собираются в списке сверху и применяются вручную.";
+  renderTask(state.task || {});
+  renderPending(state.pending || [], settings, state.task || {});
+  renderApplyErrors(state.last_apply, state.task || {});
+  const parts = [];
+  if (state.last_scan_at) parts.push("Скан: " + formatTime(state.last_scan_at));
+  if (state.last_apply) {
+    const skipped = state.last_apply.skipped || 0;
+    parts.push(`Применено: ${state.last_apply.applied}, исключено: ${skipped}, ошибок: ${state.last_apply.failed}`);
+  }
+  parts.push("v" + state.version);
+  el("meta").textContent = parts.join(" · ");
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  let payload = {};
+  try { payload = await response.json(); } catch (e) {}
+  if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+  return payload;
+}
+
+async function load() {
+  try {
+    renderState(await api("/api/state"));
+  } catch (error) {
+    setStatus("Нет связи с сервером: " + error.message, "error");
+  }
+}
+
+async function saveSettings() {
+  const payload = {
+    auto_apply: el("autoApply").checked,
+    interval_minutes: Number(el("interval").value),
+    recent_days: Number(el("recentDays").value),
+    audio_mode: el("audioMode").value,
+    audio_language: el("audioLanguage").value.trim(),
+    prefer_adult_tracks: el("preferAdultTracks").checked,
+    subtitle_language: el("subtitleLanguage").value.trim(),
+    subtitles_same_language: el("subtitlesSameLanguage").checked,
+    trust_unknown_subtitles: el("trustUnknownSubtitles").checked,
+    ignore_labels: el("ignoreLabels").value.split(",").map((item) => item.trim()).filter(Boolean),
+    priority: priority,
+    codec_priority: el("codecPriority").value.split(",").map((item) => item.trim()).filter(Boolean)
+  };
+  const message = el("saveMsg");
+  message.className = "msg";
+  message.textContent = "Сохранение…";
+  try {
+    const result = await api("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    formDirty = false;
+    fillForm(result.settings);
+    message.textContent = "Сохранено";
+    await load();
+  } catch (error) {
+    message.className = "msg error";
+    message.textContent = error.message;
+  }
+}
+
+async function startScan() {
+  el("saveMsg").textContent = "";
+  try {
+    await api("/api/scan", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    await load();
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+}
+
+async function applyChanges() {
+  if (!appState || !appState.pending.length) return;
+  const keys = [];
+  const skipKeys = [];
+  for (const item of appState.pending) {
+    const key = String(item.rating_key);
+    if (excluded.has(key)) skipKeys.push(item.rating_key);
+    else if (!deselected.has(key)) keys.push(item.rating_key);
+  }
+  if (!keys.length && !skipKeys.length) return;
+  try {
+    await api("/api/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keys, skip_keys: skipKeys })
+    });
+    await load();
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+}
+
+async function refreshState() {
+  await load();
+  if (!appState || !appState.task || !appState.task.running) {
+    setStatus("Обновлено");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  el("autoApply").addEventListener("change", markDirty);
+  el("interval").addEventListener("input", markDirty);
+  el("recentDays").addEventListener("input", markDirty);
+  el("audioMode").addEventListener("change", () => { markDirty(); updateAudioLanguageVisibility(); });
+  el("audioLanguage").addEventListener("input", markDirty);
+  el("preferAdultTracks").addEventListener("change", markDirty);
+  el("subtitleLanguage").addEventListener("input", markDirty);
+  el("subtitlesSameLanguage").addEventListener("change", markDirty);
+  el("trustUnknownSubtitles").addEventListener("change", markDirty);
+  el("ignoreLabels").addEventListener("input", markDirty);
+  el("codecPriority").addEventListener("input", markDirty);
+  el("addPriority").addEventListener("click", () => {
+    const field = el("priorityAdd").value;
+    if (field && !priority.includes(field)) {
+      const indexAt = priority.indexOf("index");
+      if (field === "index" || indexAt < 0) {
+        priority.push(field);
+      } else {
+        // index is the final tie-breaker; new criteria go before it.
+        priority.splice(indexAt, 0, field);
+      }
+      markDirty();
+      renderPriority();
+    }
+  });
+  el("save").addEventListener("click", saveSettings);
+  el("scan").addEventListener("click", startScan);
+  el("refresh").addEventListener("click", refreshState);
+  el("apply").addEventListener("click", applyChanges);
+  el("selectAll").addEventListener("change", () => {
+    if (!appState) return;
+    const pending = appState.pending || [];
+    if (el("selectAll").checked) {
+      pending.forEach((item) => {
+        const key = String(item.rating_key);
+        if (!excluded.has(key)) deselected.delete(key);
+      });
+    } else {
+      pending.forEach((item) => {
+        const key = String(item.rating_key);
+        if (!excluded.has(key)) deselected.add(key);
+      });
+    }
+    renderPending(pending, appState.settings, appState.task || {});
+  });
+  load();
+  setInterval(load, 2000);
+});
+</script>
+</body>
+</html>

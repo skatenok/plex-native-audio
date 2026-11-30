@@ -1,0 +1,279 @@
+import copy
+import logging
+
+from app.config import DEFAULTS
+from app.engine import Engine
+from app.metadata import Target
+from app.opensubtitles import Candidate
+
+
+class FakePlex:
+    def __init__(self):
+        self.calls = []
+
+    def set_streams(self, part_id, audio_stream_id=None, subtitle_stream_id=None, token=None):
+        self.calls.append(
+            {
+                "part_id": str(part_id),
+                "audio": None if audio_stream_id is None else str(audio_stream_id),
+                "subtitle": None if subtitle_stream_id is None else str(subtitle_stream_id),
+                "token": token,
+            }
+        )
+
+
+class FakeState:
+    def __init__(self):
+        self.decisions = []
+        self.processed = {}
+
+    def record_decision(self, **kwargs):
+        self.decisions.append(kwargs)
+
+    def subtitle_allowed(self, rating_key, cooldown_days):
+        return True
+
+    def mark_subtitle_attempt(self, rating_key, result):
+        pass
+
+    def is_processed(self, rating_key, fingerprint):
+        return self.processed.get(str(rating_key)) == fingerprint
+
+    def is_processed_any(self, rating_key, fingerprints):
+        return self.processed.get(str(rating_key)) in fingerprints
+
+    def mark_processed(self, rating_key, fingerprint, status):
+        self.processed[str(rating_key)] = fingerprint
+
+
+class FakeSubtitles:
+    available = False
+    can_download = False
+
+
+def make_engine():
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["plex"]["user_tokens"] = []
+    engine = Engine(cfg, FakePlex(), resolver=None, os_client=FakeSubtitles(), state=FakeState())
+    return engine
+
+
+def stream(stream_id, stream_type, language, **extra):
+    data = {
+        "id": str(stream_id),
+        "streamType": stream_type,
+        "languageCode": language,
+        "index": stream_id,
+    }
+    data.update(extra)
+    return data
+
+
+def item(subtitle_selected=False):
+    streams = [
+        stream(1, 1, "und"),
+        stream(2, 2, "eng", channels=6),
+        stream(3, 2, "kor", channels=2, selected=True),
+        stream(5, 3, "rus", codec="srt", selected=subtitle_selected),
+    ]
+    return {
+        "ratingKey": "100",
+        "type": "movie",
+        "title": "Squid Game",
+        "Media": [{"id": "10", "Part": [{"id": "20", "file": "/media/a.mkv", "Stream": streams}]}],
+    }
+
+
+def test_process_applies_streams():
+    engine = make_engine()
+    result = engine._process(item(), Target(lang="ko", source="test"), apply=True)
+    assert result.status == "applied"
+    assert engine.plex.calls == [{"part_id": "20", "audio": "3", "subtitle": "5", "token": None}]
+    assert engine.state.decisions[0]["rating_key"] == "100"
+
+
+def test_process_is_idempotent():
+    engine = make_engine()
+    result = engine._process(item(subtitle_selected=True), Target(lang="ko", source="test"), apply=True)
+    assert result.status == "ok"
+    assert engine.plex.calls == []
+
+
+def test_dry_run_does_not_change_anything():
+    engine = make_engine()
+    result = engine._process(item(), Target(lang="ko", source="test"), apply=False)
+    assert result.status == "would-apply"
+    assert engine.plex.calls == []
+
+
+def test_missing_subtitles_reported_without_download():
+    engine = make_engine()
+    data = item()
+    del data["Media"][0]["Part"][0]["Stream"][3]
+    result = engine._process(data, Target(lang="ko", source="test"), apply=True)
+    assert result.status == "subs-missing"
+    # audio is already correct, so there is nothing to change without subtitles
+    assert engine.plex.calls == []
+
+
+def test_apply_logs_title_and_changes(caplog):
+    engine = make_engine()
+    with caplog.at_level(logging.INFO, logger="app.engine"):
+        engine._process(item(), Target(lang="ko", source="tmdb:original_language"), apply=True)
+
+    messages = [record.getMessage() for record in caplog.records]
+    applied = next(message for message in messages if message.startswith("APPLIED"))
+    assert "Squid Game" in applied
+    assert "ko" in applied
+    assert "audio:" in applied
+    assert "subs:" in applied
+
+
+def test_dry_run_logs_plan_with_title(caplog):
+    engine = make_engine()
+    with caplog.at_level(logging.INFO, logger="app.engine"):
+        engine._process(item(), Target(lang="ko", source="tmdb:original_language"), apply=False)
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(message.startswith("PLAN") and "Squid Game" in message for message in messages)
+
+
+def test_no_plan_log_when_nothing_changes(caplog):
+    engine = make_engine()
+    with caplog.at_level(logging.INFO, logger="app.engine"):
+        result = engine._process(item(subtitle_selected=True), Target(lang="ko", source="test"), apply=False)
+
+    assert result.status == "ok"
+    messages = [record.getMessage() for record in caplog.records]
+    assert not any(message.startswith("PLAN") for message in messages)
+
+
+def test_fixed_audio_language_overrides_native():
+    engine = make_engine()
+    engine.cfg["audio"]["mode"] = "fixed"
+    engine.cfg["audio"]["language"] = "en"
+    result = engine._process(item(), Target(lang="ko", source="tmdb:original_language"), apply=True)
+    assert result.target == "en"
+    assert engine.plex.calls[0]["audio"] == "2"
+    assert any(change.startswith("аудио:") for change in result.changes)
+
+
+def test_changes_describe_pending_subtitles():
+    engine = make_engine()
+    result = engine._process(item(), Target(lang="ko", source="test"), apply=False)
+    # Korean audio is already selected, only the subtitle track changes.
+    assert not any("аудио:" in change for change in result.changes)
+    assert any("субтитры:" in change for change in result.changes)
+
+
+def test_mark_ignored_skips_item_without_plex_apply():
+    engine = make_engine()
+    assert engine._is_processed(item()) is False
+    assert engine.mark_ignored(["100"]) == 1
+    assert engine._is_processed(item()) is True
+
+
+def test_unknown_language_is_skipped():
+    engine = make_engine()
+    result = engine._process(item(), Target(lang=None, source="unknown"), apply=True)
+    assert result.status == "no-language"
+    assert engine.plex.calls == []
+
+
+class FakeDownloader:
+    available = True
+    can_download = True
+
+    def __init__(self):
+        self.searches = []
+
+    def search(self, **kwargs):
+        self.searches.append(kwargs)
+        return [
+            Candidate(
+                file_id=42,
+                language="ru",
+                format="srt",
+                downloads=100,
+                hash_match=False,
+                forced=False,
+                hearing_impaired=False,
+                release="test",
+                score=10,
+            )
+        ]
+
+    def download(self, file_id):
+        assert file_id == 42
+        return (b"1\n00:00:01,000 --> 00:00:02,000\nHello\n" * 10, "test.srt")
+
+
+class RefreshingPlex(FakePlex):
+    def __init__(self, before, after):
+        super().__init__()
+        self.before = before
+        self.after = after
+        self.refreshed = False
+        self.uploads = []
+
+    def item(self, rating_key):
+        return self.after if self.refreshed else self.before
+
+    def refresh(self, rating_key, force=True):
+        self.refreshed = True
+
+    def upload_subtitle(self, rating_key, data, language, filename):
+        self.uploads.append(
+            {"rating_key": rating_key, "language": language, "filename": filename, "size": len(data)}
+        )
+
+
+def test_downloads_subtitle_and_writes_sidecar(tmp_path):
+    before = item()
+    del before["Media"][0]["Part"][0]["Stream"][3]
+
+    after = copy.deepcopy(before)
+    after["Media"][0]["Part"][0]["Stream"].append(
+        stream(9, 3, "rus", codec="srt", selected=False)
+    )
+    video = tmp_path / "a.mkv"
+    video.write_bytes(b"video" * 100)
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["plex"]["user_tokens"] = []
+    cfg["paths"]["mappings"] = [{"from": "/media", "to": str(tmp_path)}]
+    downloader = FakeDownloader()
+    plex = RefreshingPlex(before, after)
+    engine = Engine(cfg, plex, resolver=None, os_client=downloader, state=FakeState())
+
+    result = engine._process(before, Target(lang="ko", source="test"), apply=True)
+
+    sidecar = tmp_path / "a.ru.srt"
+    assert sidecar.exists()
+    assert sidecar.read_text(encoding="utf-8").startswith("1\n")
+    assert downloader.searches[0]["imdb_id"] is None
+    assert downloader.searches[0]["language"] == "ru"
+    assert result.status == "downloaded+applied"
+    assert plex.calls[-1]["subtitle"] == "9"
+
+
+def test_missing_mapped_video_falls_back_to_plex_upload(tmp_path):
+    before = item()
+    del before["Media"][0]["Part"][0]["Stream"][3]
+    after = copy.deepcopy(before)
+    after["Media"][0]["Part"][0]["Stream"].append(stream(9, 3, "rus", codec="srt"))
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["plex"]["user_tokens"] = []
+    # The mapping points at the right folder, but the video file is not there:
+    # for example MEDIA_PATH points to the wrong host folder.
+    cfg["paths"]["mappings"] = [{"from": "/media", "to": str(tmp_path)}]
+    plex = RefreshingPlex(before, after)
+    engine = Engine(cfg, plex, resolver=None, os_client=FakeDownloader(), state=FakeState())
+
+    result = engine._process(before, Target(lang="ko", source="test"), apply=True)
+
+    assert not (tmp_path / "a.ru.srt").exists()
+    assert len(plex.uploads) == 1
+    assert plex.uploads[0]["language"] == "ru"
+    assert result.status == "downloaded+applied"
