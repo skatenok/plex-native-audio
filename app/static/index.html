@@ -233,6 +233,12 @@
       </label>
       <p class="hint">Plex так помечает внешние субтитры без языкового кода. Если включено, дубль не скачивается.</p>
 
+      <label class="switch-row">
+        <input type="checkbox" id="plexSubtitleFallback">
+        <span>Если OpenSubtitles не сработал, искать субтитры через Plex</span>
+      </label>
+      <p class="hint">Использует встроенный поиск Plex (как в ручном меню). Нужен Plex Pass.</p>
+
       <label>Интервал сканирования, мин
         <input type="number" id="interval" min="1" max="1440">
         <span class="hint">При старте контейнера скан не запускается — только по кнопке или через этот интервал.</span>
@@ -390,6 +396,7 @@ function fillForm(settings) {
   el("subtitleLanguage").value = settings.subtitle_language || "ru";
   el("subtitlesSameLanguage").checked = !!settings.subtitles_same_language;
   el("trustUnknownSubtitles").checked = !!settings.trust_unknown_subtitles;
+  el("plexSubtitleFallback").checked = !!settings.plex_subtitle_fallback;
   el("subtitleCooldown").value = settings.subtitle_cooldown_days;
   el("ignoreLabels").value = (settings.ignore_labels || []).join(", ");
   el("codecPriority").value = (settings.codec_priority || []).join(", ");
@@ -850,6 +857,7 @@ async function saveSettings() {
     subtitle_language: el("subtitleLanguage").value.trim(),
     subtitles_same_language: el("subtitlesSameLanguage").checked,
     trust_unknown_subtitles: el("trustUnknownSubtitles").checked,
+    plex_subtitle_fallback: el("plexSubtitleFallback").checked,
     subtitle_cooldown_days: Number(el("subtitleCooldown").value),
     ignore_labels: el("ignoreLabels").value.split(",").map((item) => item.trim()).filter(Boolean),
     priority: priority,
@@ -923,6 +931,7 @@ document.addEventListener("DOMContentLoaded", () => {
   el("subtitleLanguage").addEventListener("input", markDirty);
   el("subtitlesSameLanguage").addEventListener("change", markDirty);
   el("trustUnknownSubtitles").addEventListener("change", markDirty);
+  el("plexSubtitleFallback").addEventListener("change", markDirty);
   el("subtitleCooldown").addEventListener("input", markDirty);
   el("ignoreLabels").addEventListener("input", markDirty);
   el("codecPriority").addEventListener("input", markDirty);

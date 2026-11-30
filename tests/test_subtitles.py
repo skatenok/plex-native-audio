@@ -40,6 +40,12 @@ def test_prepare_utf8_from_cp1251():
     assert converted.decode("utf-8") == "Привет, мир"
 
 
+def test_prepare_utf16():
+    source = "Привет, мир".encode("utf-16")
+    converted = prepare_subtitle_bytes(source)
+    assert converted.decode("utf-8") == "Привет, мир"
+
+
 def test_prepare_strips_bom():
     converted = prepare_subtitle_bytes(b"\xef\xbb\xbf1\n00:00:01,000 --> 00:00:02,000\nHi\n")
     assert not converted.startswith(b"\xef\xbb\xbf")

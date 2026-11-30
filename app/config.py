@@ -74,6 +74,9 @@ DEFAULTS: dict[str, Any] = {
         # Plex reports externally loaded subtitles as "Unknown"; trust them
         # instead of downloading a duplicate Russian track.
         "trust_unknown": True,
+        # Use Plex's own on-demand subtitle search (same as the manual search
+        # in the player) when OpenSubtitles has no result or fails.
+        "plex_fallback": True,
         # auto: write a sidecar file when the media path is mapped, otherwise upload to Plex
         # sidecar: always write next to the video
         # plex: always upload through the Plex API
@@ -199,6 +202,7 @@ ENV_OVERRIDES: dict[str, tuple[str, Any]] = {
     "SUBTITLE_MODE": ("subtitles.mode", str),
     "SUBTITLE_DOWNLOAD": ("subtitles.download", _as_bool),
     "SUBTITLE_TRUST_UNKNOWN": ("subtitles.trust_unknown", _as_bool),
+    "SUBTITLE_PLEX_FALLBACK": ("subtitles.plex_fallback", _as_bool),
     "SUBTITLE_COOLDOWN_DAYS": ("subtitles.cooldown_days", int),
     "SUBTITLE_UPLOAD_MODE": ("subtitles.upload_mode", str),
     "WEBUI_ENABLED": ("webui.enabled", _as_bool),

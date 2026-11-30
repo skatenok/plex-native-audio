@@ -25,6 +25,7 @@ def base_payload():
         "subtitle_language": "ru",
         "subtitles_same_language": True,
         "trust_unknown_subtitles": True,
+        "plex_subtitle_fallback": True,
         "subtitle_cooldown_days": 7,
         "priority": ["channels", "default", "bitrate"],
         "codec_priority": ["truehd", "ac3", "aac"],
@@ -82,6 +83,12 @@ def test_subtitles_same_language_maps_to_mode():
     assert values["subtitles_same_language"] is False
 
 
+def test_plex_subtitle_fallback_mapping():
+    payload = base_payload()
+    payload["plex_subtitle_fallback"] = False
+    assert validate_settings(payload)["plex_subtitle_fallback"] is False
+
+
 def test_subtitle_cooldown_mapping():
     payload = base_payload()
     payload["subtitle_cooldown_days"] = 0
@@ -122,6 +129,7 @@ def test_update_settings_mutates_cfg_and_persists(tmp_path):
     payload["trust_unknown_subtitles"] = False
     payload["prefer_adult_tracks"] = False
     payload["subtitle_cooldown_days"] = 0
+    payload["plex_subtitle_fallback"] = False
 
     result = update_settings(cfg, engine, payload)
 
@@ -137,6 +145,7 @@ def test_update_settings_mutates_cfg_and_persists(tmp_path):
     assert cfg["subtitles"]["mode"] == "foreign_only"
     assert cfg["subtitles"]["trust_unknown"] is False
     assert cfg["subtitles"]["cooldown_days"] == 0
+    assert cfg["subtitles"]["plex_fallback"] is False
     assert engine.refreshed == 1
     assert (tmp_path / "ui-settings.yaml").exists()
 
@@ -172,3 +181,4 @@ def test_current_settings_roundtrip():
     assert settings["trust_unknown_subtitles"] is True
     assert settings["prefer_adult_tracks"] is True
     assert settings["subtitle_cooldown_days"] == 7
+    assert settings["plex_subtitle_fallback"] is True

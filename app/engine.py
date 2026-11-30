@@ -9,10 +9,18 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .languages import canonical, stream_language
+from .languages import canonical, language_matches, stream_language
 from .metadata import Target, TargetResolver, plex_title
 from .opensubtitles import OpenSubtitlesClient, OpenSubtitlesError, movie_hash
-from .planner import ItemPlan, PartPlan, build_plan, describe_stream
+from .planner import (
+    ItemPlan,
+    PartPlan,
+    build_plan,
+    describe_stream,
+    is_forced_subtitle,
+    is_hearing_impaired,
+    is_text_subtitle,
+)
 from .plex import PlexClient, PlexError
 from .state import State
 from .subtitles import (
@@ -43,7 +51,14 @@ def settings_fingerprint(cfg: dict) -> str:
         },
         "subtitles": {
             key: cfg["subtitles"].get(key)
-            for key in ("language", "mode", "download", "accept_forced_fallback", "trust_unknown")
+            for key in (
+                "language",
+                "mode",
+                "download",
+                "accept_forced_fallback",
+                "trust_unknown",
+                "plex_fallback",
+            )
         },
         "language": cfg.get("language") or {},
         "users": [
@@ -347,11 +362,21 @@ class Engine:
             return item, plan, False
 
         if not self.os_client.available:
-            plan.notes.append("subtitles missing; OpenSubtitles API key is not configured")
-            return item, plan, False
+            return self._subtitle_failure(
+                item,
+                plan,
+                target,
+                "subtitles missing; OpenSubtitles API key is not configured",
+                "not-configured",
+            )
         if not self.os_client.can_download:
-            plan.notes.append("subtitles missing; OpenSubtitles login is not configured")
-            return item, plan, False
+            return self._subtitle_failure(
+                item,
+                plan,
+                target,
+                "subtitles missing; OpenSubtitles login is not configured",
+                "not-configured",
+            )
 
         mappings = self.cfg["paths"]["mappings"]
         season = to_int(item.get("parentIndex")) or None
@@ -399,32 +424,48 @@ class Engine:
                 query=query,
             )
         except OpenSubtitlesError as exc:
-            self.state.mark_subtitle_attempt(rating_key, f"search-error: {exc}")
-            plan.notes.append(f"subtitle search failed: {exc}")
-            return item, plan, False
+            return self._subtitle_failure(
+                item,
+                plan,
+                target,
+                f"subtitle search failed: {exc}",
+                f"search-error: {exc}",
+            )
 
         usable = [candidate for candidate in candidates if not candidate.forced]
         if not usable and self.cfg["subtitles"]["accept_forced_fallback"]:
             usable = candidates
         if not usable:
-            self.state.mark_subtitle_attempt(rating_key, "not-found")
-            plan.notes.append("no suitable subtitles found on OpenSubtitles")
-            return item, plan, False
+            return self._subtitle_failure(
+                item,
+                plan,
+                target,
+                "no suitable subtitles found on OpenSubtitles",
+                "not-found",
+            )
 
         best = usable[0]
         log.info("Downloading subtitles for %s: %s (score %.0f)", title, best.release, best.score)
         try:
             data, _filename = self.os_client.download(best.file_id)
         except OpenSubtitlesError as exc:
-            self.state.mark_subtitle_attempt(rating_key, f"download-error: {exc}")
-            plan.notes.append(f"subtitle download failed: {exc}")
-            return item, plan, False
+            return self._subtitle_failure(
+                item,
+                plan,
+                target,
+                f"subtitle download failed: {exc}",
+                f"download-error: {exc}",
+            )
 
         data = prepare_subtitle_bytes(data, bool(self.cfg["subtitles"]["convert_to_utf8"]))
         if not looks_like_subtitle(data, int(self.cfg["subtitles"]["min_download_bytes"])):
-            self.state.mark_subtitle_attempt(rating_key, "invalid-payload")
-            plan.notes.append("downloaded subtitle looks invalid, skipped")
-            return item, plan, False
+            return self._subtitle_failure(
+                item,
+                plan,
+                target,
+                "downloaded subtitle looks invalid, skipped",
+                "invalid-payload",
+            )
 
         upload_mode = self.cfg["subtitles"]["upload_mode"]
         saved = 0
@@ -481,9 +522,13 @@ class Engine:
                 plan.notes.append(f"subtitle upload failed: {exc}")
 
         if not saved and not uploaded:
-            self.state.mark_subtitle_attempt(rating_key, "not-saved")
-            plan.notes.append("subtitle could not be saved (no writable mapping)")
-            return item, plan, False
+            return self._subtitle_failure(
+                item,
+                plan,
+                target,
+                "subtitle could not be saved (no writable mapping)",
+                "not-saved",
+            )
 
         self.state.mark_subtitle_attempt(rating_key, "ok")
         plan.notes.append(f"subtitle downloaded ({'sidecar' if saved else 'plex upload'})")
@@ -493,8 +538,90 @@ class Engine:
         except PlexError as exc:
             log.debug("Refresh failed for %s: %s", title, exc)
         item = self._wait_for_subtitles(rating_key, int(self.cfg["subtitles"]["refresh_timeout"]))
-        new_plan = build_plan(item, target.lang, self.cfg, title)
+        new_plan = build_plan(item, plan.target, self.cfg, title)
         new_plan.notes.append(f"subtitle downloaded ({'sidecar' if saved else 'plex upload'})")
+        return item, new_plan, True
+
+    def _subtitle_failure(
+        self,
+        item: dict,
+        plan: ItemPlan,
+        target: Target,
+        reason: str,
+        attempt: str,
+    ) -> tuple[dict, ItemPlan, bool]:
+        log.warning("Subtitles for %s: %s", plan.title, reason)
+        plan.notes.append(reason)
+
+        if bool(self.cfg["subtitles"].get("plex_fallback", True)):
+            item, plan, ok = self._ensure_subtitles_via_plex(item, plan, target)
+            if ok:
+                return item, plan, True
+
+        self.state.mark_subtitle_attempt(str(item.get("ratingKey")), attempt)
+        return item, plan, False
+
+    def _ensure_subtitles_via_plex(
+        self,
+        item: dict,
+        plan: ItemPlan,
+        target: Target,
+    ) -> tuple[dict, ItemPlan, bool]:
+        """Use Plex's own on-demand subtitle search (the manual UI search)."""
+        rating_key = str(item.get("ratingKey"))
+        title = plan.title
+        log.info("Trying Plex on-demand subtitles for %s", title)
+        try:
+            results = self.plex.search_subtitles(rating_key, self.subtitle_language)
+        except PlexError as exc:
+            log.warning("Plex subtitle search failed for %s: %s", title, exc)
+            plan.notes.append(f"Plex subtitle search failed: {exc}")
+            return item, plan, False
+
+        usable: list[dict] = []
+        for stream in results:
+            if not stream.get("key") or is_forced_subtitle(stream):
+                continue
+            language = stream_language(stream)
+            if language and not language_matches(language, self.subtitle_language):
+                continue
+            usable.append(stream)
+
+        if not usable:
+            plan.notes.append("no suitable subtitles found in Plex")
+            return item, plan, False
+
+        usable.sort(
+            key=lambda stream: (
+                int(is_text_subtitle(stream)),
+                int(not is_hearing_impaired(stream)),
+                to_int(stream.get("score")),
+            ),
+            reverse=True,
+        )
+        best = usable[0]
+        log.info(
+            "Downloading Plex subtitle for %s: %s",
+            title,
+            best.get("displayTitle") or best.get("title") or best.get("language") or best.get("key"),
+        )
+        try:
+            self.plex.download_subtitle(rating_key, str(best["key"]))
+        except PlexError as exc:
+            log.warning("Plex subtitle download failed for %s: %s", title, exc)
+            plan.notes.append(f"Plex subtitle download failed: {exc}")
+            return item, plan, False
+
+        self.state.mark_subtitle_attempt(rating_key, "ok")
+        plan.notes.append("subtitle downloaded via Plex")
+        try:
+            self.plex.refresh(rating_key)
+        except PlexError as exc:
+            log.debug("Refresh failed for %s: %s", title, exc)
+
+        item = self._wait_for_subtitles(rating_key, int(self.cfg["subtitles"]["refresh_timeout"]))
+        new_plan = build_plan(item, plan.target, self.cfg, title)
+        new_plan.notes.append("subtitle downloaded via Plex")
         return item, new_plan, True
 
     def _wait_for_subtitles(self, rating_key: str, timeout: int) -> dict:

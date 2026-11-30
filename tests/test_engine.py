@@ -21,6 +21,12 @@ class FakePlex:
             }
         )
 
+    def search_subtitles(self, rating_key, language):
+        return []
+
+    def download_subtitle(self, rating_key, stream_key):
+        pass
+
 
 class FakeState:
     def __init__(self):
@@ -171,6 +177,53 @@ def test_mark_ignored_skips_item_without_plex_apply():
     assert engine._is_processed(item()) is False
     assert engine.mark_ignored(["100"]) == 1
     assert engine._is_processed(item()) is True
+
+
+class PlexSubtitleFallback(FakePlex):
+    def __init__(self, before, after):
+        super().__init__()
+        self.before = before
+        self.after = after
+        self.downloaded = False
+        self.downloads = []
+
+    def item(self, rating_key):
+        return self.after if self.downloaded else self.before
+
+    def refresh(self, rating_key, force=True):
+        pass
+
+    def search_subtitles(self, rating_key, language):
+        return [
+            {
+                "key": "/library/streams/99",
+                "languageCode": "rus",
+                "codec": "srt",
+                "displayTitle": "Russian (SRT)",
+            }
+        ]
+
+    def download_subtitle(self, rating_key, stream_key):
+        self.downloads.append(stream_key)
+        self.downloaded = True
+
+
+def test_plex_subtitle_fallback_when_opensubtitles_unavailable():
+    before = item()
+    del before["Media"][0]["Part"][0]["Stream"][3]
+    after = copy.deepcopy(before)
+    after["Media"][0]["Part"][0]["Stream"].append(stream(9, 3, "rus", codec="srt"))
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["plex"]["user_tokens"] = []
+    cfg["subtitles"]["plex_fallback"] = True
+    plex = PlexSubtitleFallback(before, after)
+    engine = Engine(cfg, plex, resolver=None, os_client=FakeSubtitles(), state=FakeState())
+
+    result = engine._process(before, Target(lang="ko", source="test"), apply=True)
+
+    assert plex.downloads == ["/library/streams/99"]
+    assert result.status == "downloaded+applied"
 
 
 def test_unknown_language_is_skipped():

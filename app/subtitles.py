@@ -51,6 +51,11 @@ def prepare_subtitle_bytes(data: bytes, convert_to_utf8: bool = True) -> bytes:
         return data
     except UnicodeDecodeError:
         pass
+    if data[:2] in {codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE}:
+        try:
+            return data.decode("utf-16").encode("utf-8")
+        except UnicodeDecodeError:
+            pass
     for encoding in ("cp1251", "cp1252", "iso-8859-1"):
         try:
             return data.decode(encoding).encode("utf-8")

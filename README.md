@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.17`
+- 📦 Теги: `latest`, `0.3.18`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -289,7 +289,9 @@ WEBUI_PASSWORD=
 
 В настройках также задаётся **кулдаун повторного поиска субтитров** в днях.
 Значение `0` отключает кулдаун: приложение будет пробовать искать субтитры
-при каждом скане.
+при каждом скане. Переключатель **«Если OpenSubtitles не сработал, искать
+субтитры через Plex»** включает резервный поиск через Plex (как в ручном меню,
+нужен Plex Pass).
 
 Сезоны свёрнуты по умолчанию. Клик по строке сезона раскрывает серии.
 У сезона есть обе галочки: выбрать все серии и исключить весь сезон.
@@ -378,6 +380,11 @@ language:
 - если подходящих нет — поиск и скачивание на OpenSubtitles;
 - повторный поиск для одного тайтла ограничен кулдауном
   (`subtitles.cooldown_days`, по умолчанию 7 дней; `0` — без ограничения);
+- если OpenSubtitles не дал результата или скачивание не удалось, используется
+  встроенный поиск Plex — тот же, что в ручном меню (нужен Plex Pass);
+  отключается через `subtitles.plex_fallback: false`;
+- ошибки поиска/скачивания пишутся в лог с названием тайтла и причиной
+  (`WARNING`), а при ручном применении — в блок «Ошибки применения»;
 - поиск идёт по IMDb/TMDB id сериала + сезон/серия, затем по moviehash,
   затем по названию (английское/original из TMDB, потом название из Plex);
 - если по названию пришёл другой сезон/серия, такой результат отбрасывается;
@@ -431,6 +438,7 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `SUBTITLE_MODE` | `always` | опц. | `always` / `foreign_only` |
 | `SUBTITLE_DOWNLOAD` | `true` | опц. | Скачивать отсутствующие субтитры |
 | `SUBTITLE_TRUST_UNKNOWN` | `true` | опц. | Доверять субтитрам Unknown |
+| `SUBTITLE_PLEX_FALLBACK` | `true` | опц. | Использовать поиск субтитров Plex, если OpenSubtitles не сработал |
 | `SUBTITLE_COOLDOWN_DAYS` | `7` | опц. | Кулдаун поиска субтитров; `0` — без ограничения |
 | `SUBTITLE_UPLOAD_MODE` | `auto` | опц. | `auto` / `sidecar` / `plex` |
 | `SCAN_INTERVAL_MINUTES` | `60` | опц. | Интервал плановых сканов |
@@ -479,6 +487,7 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `subtitles.mode` | `always` | `always` / `foreign_only` |
 | `subtitles.download` | `true` | Скачивать отсутствующие |
 | `subtitles.trust_unknown` | `true` | Доверять Unknown |
+| `subtitles.plex_fallback` | `true` | Если OpenSubtitles не сработал, искать через Plex (Plex Pass) |
 | `subtitles.cooldown_days` | `7` | Кулдаун повторного поиска субтитров; `0` — без ограничения |
 | `subtitles.accept_forced_fallback` | `false` | Брать forced, если Full нет |
 | `subtitles.upload_mode` | `auto` | `auto` / `sidecar` / `plex` |
@@ -583,7 +592,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             117 тестов
+tests/             120 тестов
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml
@@ -607,6 +616,12 @@ README.md
 **Появились ошибки применения.** Под кнопкой есть блок «Ошибки применения (N)»
 с названием и причиной. Частые причины: субтитры не найдены на OpenSubtitles,
 исчерпан лимит, неверные логин/пароль, Plex вернул ошибку.
+
+**Субтитры не скачиваются.** В логе теперь есть `WARNING` с названием тайтла и
+причиной (`subtitle download failed`, `HTTP 406`, `looks invalid` и т.п.).
+Если OpenSubtitles не сработал, включён fallback на поиск Plex (как ручной).
+Проверьте Plex Pass, логин OpenSubtitles и кулдаун: при `0` повторный поиск
+разрешён на каждом скане.
 
 **`unable to open database file`.** Каталог `/config` недоступен на запись.
 Укажите `PUID`/`PGID` владельца каталога или выполните
@@ -644,6 +659,7 @@ README.md
 - Plex token: <https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/>
 - TMDB API: <https://www.themoviedb.org/settings/api>
 - OpenSubtitles: <https://www.opensubtitles.com>
+
 
 
 

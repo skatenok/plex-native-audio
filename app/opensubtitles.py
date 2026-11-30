@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import gzip
+import io
 import logging
 import re
 import struct
 import time
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -218,6 +220,20 @@ class OpenSubtitlesClient:
                 data = gzip.decompress(data)
             except OSError as exc:
                 raise OpenSubtitlesError("Subtitle archive could not be unpacked") from exc
+        if data[:2] == b"PK":
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    names = [
+                        name
+                        for name in archive.namelist()
+                        if name.lower().endswith((".srt", ".ass", ".ssa", ".vtt", ".txt"))
+                    ]
+                    if not names:
+                        raise OpenSubtitlesError("Subtitle archive does not contain subtitle files")
+                    names.sort(key=lambda name: (not name.lower().endswith(".srt"), name))
+                    data = archive.read(names[0])
+            except (OSError, zipfile.BadZipFile) as exc:
+                raise OpenSubtitlesError("Subtitle archive could not be unpacked") from exc
         if not data:
             raise OpenSubtitlesError("Subtitle download returned an empty file")
 
@@ -294,7 +310,11 @@ class OpenSubtitlesClient:
             if response.status_code in {401, 403} and auth and attempt == 0:
                 self._token = None
                 continue
-            if response.status_code in {404, 406}:
+            if response.status_code == 404:
+                return {}
+            if response.status_code == 406 and method == "GET" and path == "/subtitles":
+                # OpenSubtitles uses 406 for "no results" on search, but for
+                # /download it means quota/other error and must be shown.
                 return {}
             if not response.ok:
                 raise OpenSubtitlesError(

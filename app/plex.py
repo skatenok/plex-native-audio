@@ -154,6 +154,38 @@ class PlexClient:
             headers={"Content-Type": "text/plain; charset=utf-8"},
         )
 
+    def search_subtitles(
+        self,
+        rating_key: str | int,
+        language: str,
+        hearing_impaired: int = 0,
+        forced: int = 0,
+    ) -> list[dict]:
+        """Plex on-demand subtitle search (requires Plex Pass)."""
+        container = media_container(
+            self.get(
+                f"/library/metadata/{rating_key}/subtitles",
+                {
+                    "language": language,
+                    "hearingImpaired": hearing_impaired,
+                    "forced": forced,
+                },
+            )
+        )
+        return (
+            as_list(container.get("Stream"))
+            or as_list(container.get("Metadata"))
+            or as_list(container.get("Video"))
+        )
+
+    def download_subtitle(self, rating_key: str | int, stream_key: str) -> None:
+        """Ask Plex to download one result of the on-demand subtitle search."""
+        self._request(
+            "PUT",
+            f"/library/metadata/{rating_key}/subtitles",
+            {"key": stream_key},
+        )
+
     # -- helpers --------------------------------------------------------
     @staticmethod
     def has_streams(item: dict) -> bool:
