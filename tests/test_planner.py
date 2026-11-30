@@ -158,6 +158,20 @@ def test_choose_subtitle_prefers_full_text_track():
     assert note is None
 
 
+def test_selected_forced_subtitle_is_kept():
+    subs = [stream(6, 3, "rus", codec="srt", forced=True, selected=True)]
+    chosen, needs_download, note = choose_subtitle(subs, "ru")
+    assert chosen["id"] == "6"
+    assert needs_download is False
+    assert "selected forced" in note
+
+    chosen, needs_download, _ = choose_subtitle(
+        subs, "ru", keep_selected_forced=False
+    )
+    assert chosen is None
+    assert needs_download is True
+
+
 def test_forced_only_triggers_download_by_default():
     subs = [stream(6, 3, "rus", forced=True)]
     chosen, needs_download, note = choose_subtitle(subs, "ru")

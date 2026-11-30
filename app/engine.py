@@ -57,6 +57,7 @@ def settings_fingerprint(cfg: dict) -> str:
                 "download",
                 "accept_forced_fallback",
                 "trust_unknown",
+                "keep_selected_forced",
                 "plex_fallback",
             )
         },

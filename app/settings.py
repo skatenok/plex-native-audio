@@ -28,6 +28,7 @@ def current_settings(cfg: dict) -> dict[str, Any]:
         "subtitles_same_language": str(cfg["subtitles"].get("mode") or "always") == "always",
         "trust_unknown_subtitles": bool(cfg["subtitles"].get("trust_unknown", True)),
         "plex_subtitle_fallback": bool(cfg["subtitles"].get("plex_fallback", True)),
+        "keep_selected_forced": bool(cfg["subtitles"].get("keep_selected_forced", True)),
         "subtitle_cooldown_days": int(cfg["subtitles"].get("cooldown_days", 7)),
         "priority": list(cfg["audio"].get("priority") or []),
         "codec_priority": list(cfg["audio"].get("codec_priority") or []),
@@ -135,6 +136,10 @@ def validate_settings(payload: dict) -> dict[str, Any]:
             payload.get("plex_subtitle_fallback", True),
             "plex_subtitle_fallback",
         ),
+        "keep_selected_forced": _as_bool(
+            payload.get("keep_selected_forced", True),
+            "keep_selected_forced",
+        ),
         "subtitle_cooldown_days": _as_int(
             payload.get("subtitle_cooldown_days", 7),
             "subtitle_cooldown_days",
@@ -169,6 +174,7 @@ def save_ui_settings(path: str | Path, values: dict[str, Any]) -> None:
             "language": values["subtitle_language"],
             "mode": "always" if values["subtitles_same_language"] else "foreign_only",
             "trust_unknown": values["trust_unknown_subtitles"],
+            "keep_selected_forced": values["keep_selected_forced"],
             "plex_fallback": values["plex_subtitle_fallback"],
             "cooldown_days": values["subtitle_cooldown_days"],
         },
@@ -199,6 +205,7 @@ def update_settings(cfg: dict, engine: Any, payload: dict) -> dict[str, Any]:
         "always" if values["subtitles_same_language"] else "foreign_only"
     )
     cfg["subtitles"]["trust_unknown"] = values["trust_unknown_subtitles"]
+    cfg["subtitles"]["keep_selected_forced"] = values["keep_selected_forced"]
     cfg["subtitles"]["plex_fallback"] = values["plex_subtitle_fallback"]
     cfg["subtitles"]["cooldown_days"] = values["subtitle_cooldown_days"]
 

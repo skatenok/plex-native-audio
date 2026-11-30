@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.18`
+- 📦 Теги: `latest`, `0.3.19`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -291,7 +291,9 @@ WEBUI_PASSWORD=
 Значение `0` отключает кулдаун: приложение будет пробовать искать субтитры
 при каждом скане. Переключатель **«Если OpenSubtitles не сработал, искать
 субтитры через Plex»** включает резервный поиск через Plex (как в ручном меню,
-нужен Plex Pass).
+нужен Plex Pass). Переключатель **«Не заменять выбранные forced-субтитры»**
+оставляет уже выбранную дорожку, если Plex ошибочно пометил полный SRT как
+forced.
 
 Сезоны свёрнуты по умолчанию. Клик по строке сезона раскрывает серии.
 У сезона есть обе галочки: выбрать все серии и исключить весь сезон.
@@ -377,6 +379,8 @@ language:
 - текстовые кодеки предпочтительнее;
 - субтитры с языком `Unknown` считаются правильными
   (`subtitles.trust_unknown: true`);
+- если выбранная дорожка помечена `forced`, но на самом деле полная, она
+  сохраняется (`subtitles.keep_selected_forced: true`);
 - если подходящих нет — поиск и скачивание на OpenSubtitles;
 - повторный поиск для одного тайтла ограничен кулдауном
   (`subtitles.cooldown_days`, по умолчанию 7 дней; `0` — без ограничения);
@@ -438,6 +442,7 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `SUBTITLE_MODE` | `always` | опц. | `always` / `foreign_only` |
 | `SUBTITLE_DOWNLOAD` | `true` | опц. | Скачивать отсутствующие субтитры |
 | `SUBTITLE_TRUST_UNKNOWN` | `true` | опц. | Доверять субтитрам Unknown |
+| `SUBTITLE_KEEP_SELECTED_FORCED` | `true` | опц. | Не заменять выбранную forced-дорожку |
 | `SUBTITLE_PLEX_FALLBACK` | `true` | опц. | Использовать поиск субтитров Plex, если OpenSubtitles не сработал |
 | `SUBTITLE_COOLDOWN_DAYS` | `7` | опц. | Кулдаун поиска субтитров; `0` — без ограничения |
 | `SUBTITLE_UPLOAD_MODE` | `auto` | опц. | `auto` / `sidecar` / `plex` |
@@ -487,6 +492,7 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `subtitles.mode` | `always` | `always` / `foreign_only` |
 | `subtitles.download` | `true` | Скачивать отсутствующие |
 | `subtitles.trust_unknown` | `true` | Доверять Unknown |
+| `subtitles.keep_selected_forced` | `true` | Не заменять уже выбранную forced-дорожку |
 | `subtitles.plex_fallback` | `true` | Если OpenSubtitles не сработал, искать через Plex (Plex Pass) |
 | `subtitles.cooldown_days` | `7` | Кулдаун повторного поиска субтитров; `0` — без ограничения |
 | `subtitles.accept_forced_fallback` | `false` | Брать forced, если Full нет |
@@ -592,7 +598,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             120 тестов
+tests/             122 теста
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml
@@ -659,6 +665,7 @@ README.md
 - Plex token: <https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/>
 - TMDB API: <https://www.themoviedb.org/settings/api>
 - OpenSubtitles: <https://www.opensubtitles.com>
+
 
 
 

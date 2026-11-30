@@ -74,6 +74,9 @@ DEFAULTS: dict[str, Any] = {
         # Plex reports externally loaded subtitles as "Unknown"; trust them
         # instead of downloading a duplicate Russian track.
         "trust_unknown": True,
+        # Plex sometimes marks a full external SRT as "forced"; keep an
+        # already selected forced track instead of downloading a duplicate.
+        "keep_selected_forced": True,
         # Use Plex's own on-demand subtitle search (same as the manual search
         # in the player) when OpenSubtitles has no result or fails.
         "plex_fallback": True,
@@ -202,6 +205,7 @@ ENV_OVERRIDES: dict[str, tuple[str, Any]] = {
     "SUBTITLE_MODE": ("subtitles.mode", str),
     "SUBTITLE_DOWNLOAD": ("subtitles.download", _as_bool),
     "SUBTITLE_TRUST_UNKNOWN": ("subtitles.trust_unknown", _as_bool),
+    "SUBTITLE_KEEP_SELECTED_FORCED": ("subtitles.keep_selected_forced", _as_bool),
     "SUBTITLE_PLEX_FALLBACK": ("subtitles.plex_fallback", _as_bool),
     "SUBTITLE_COOLDOWN_DAYS": ("subtitles.cooldown_days", int),
     "SUBTITLE_UPLOAD_MODE": ("subtitles.upload_mode", str),

@@ -234,6 +234,12 @@
       <p class="hint">Plex так помечает внешние субтитры без языкового кода. Если включено, дубль не скачивается.</p>
 
       <label class="switch-row">
+        <input type="checkbox" id="keepSelectedForced">
+        <span>Не заменять выбранные forced-субтитры</span>
+      </label>
+      <p class="hint">Plex иногда помечает полный внешний SRT как forced. Уже выбранная такая дорожка останется.</p>
+
+      <label class="switch-row">
         <input type="checkbox" id="plexSubtitleFallback">
         <span>Если OpenSubtitles не сработал, искать субтитры через Plex</span>
       </label>
@@ -396,6 +402,7 @@ function fillForm(settings) {
   el("subtitleLanguage").value = settings.subtitle_language || "ru";
   el("subtitlesSameLanguage").checked = !!settings.subtitles_same_language;
   el("trustUnknownSubtitles").checked = !!settings.trust_unknown_subtitles;
+  el("keepSelectedForced").checked = !!settings.keep_selected_forced;
   el("plexSubtitleFallback").checked = !!settings.plex_subtitle_fallback;
   el("subtitleCooldown").value = settings.subtitle_cooldown_days;
   el("ignoreLabels").value = (settings.ignore_labels || []).join(", ");
@@ -857,6 +864,7 @@ async function saveSettings() {
     subtitle_language: el("subtitleLanguage").value.trim(),
     subtitles_same_language: el("subtitlesSameLanguage").checked,
     trust_unknown_subtitles: el("trustUnknownSubtitles").checked,
+    keep_selected_forced: el("keepSelectedForced").checked,
     plex_subtitle_fallback: el("plexSubtitleFallback").checked,
     subtitle_cooldown_days: Number(el("subtitleCooldown").value),
     ignore_labels: el("ignoreLabels").value.split(",").map((item) => item.trim()).filter(Boolean),
@@ -931,6 +939,7 @@ document.addEventListener("DOMContentLoaded", () => {
   el("subtitleLanguage").addEventListener("input", markDirty);
   el("subtitlesSameLanguage").addEventListener("change", markDirty);
   el("trustUnknownSubtitles").addEventListener("change", markDirty);
+  el("keepSelectedForced").addEventListener("change", markDirty);
   el("plexSubtitleFallback").addEventListener("change", markDirty);
   el("subtitleCooldown").addEventListener("input", markDirty);
   el("ignoreLabels").addEventListener("input", markDirty);

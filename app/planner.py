@@ -212,6 +212,7 @@ def choose_subtitle(
     language: str,
     accept_forced_fallback: bool = False,
     trust_unknown: bool = True,
+    keep_selected_forced: bool = True,
 ) -> tuple[dict | None, bool, str | None]:
     subtitles = [stream for stream in streams if to_int(stream.get("streamType")) == 3]
     matched = [stream for stream in subtitles if language_matches(stream_language(stream), language)]
@@ -219,6 +220,21 @@ def choose_subtitle(
 
     if full:
         return max(full, key=_subtitle_score), False, None
+
+    # Plex sometimes marks a full external SRT as "forced". If this track is
+    # already selected, keep it instead of downloading a replacement.
+    if keep_selected_forced:
+        selected_forced = [
+            stream
+            for stream in matched
+            if is_forced_subtitle(stream) and to_bool(stream.get("selected"))
+        ]
+        if selected_forced:
+            return (
+                max(selected_forced, key=_subtitle_score),
+                False,
+                "selected forced subtitle is treated as full",
+            )
 
     # Plex often reports externally loaded subtitles as "Unknown". The user
     # explicitly asked to trust such tracks instead of downloading duplicates.
@@ -255,6 +271,7 @@ def build_plan(item: dict, target_lang: str | None, cfg: dict, title: str | None
     prefer_adult = bool(cfg["audio"].get("prefer_adult", True))
     accept_forced = bool(cfg["subtitles"]["accept_forced_fallback"])
     trust_unknown = bool(cfg["subtitles"].get("trust_unknown", True))
+    keep_selected_forced = bool(cfg["subtitles"].get("keep_selected_forced", True))
 
     plan = ItemPlan(title=title or str(item.get("title") or ""), target=target)
     if not target:
@@ -285,7 +302,11 @@ def build_plan(item: dict, target_lang: str | None, cfg: dict, title: str | None
 
             if want_subtitles:
                 part_plan.subtitle, part_plan.needs_subtitle, subtitle_note = choose_subtitle(
-                    streams, subtitle_language, accept_forced, trust_unknown
+                    streams,
+                    subtitle_language,
+                    accept_forced,
+                    trust_unknown,
+                    keep_selected_forced,
                 )
                 if subtitle_note:
                     part_plan.notes.append(subtitle_note)

@@ -47,6 +47,9 @@ subtitles:
   # Plex often marks externally loaded subtitles as "Unknown".
   # true - treat non-forced unknown subtitle tracks as correct and do not download
   trust_unknown: true
+  # Plex sometimes marks a full external SRT as forced. Keep an already
+  # selected forced track instead of downloading a duplicate.
+  keep_selected_forced: true
   # If OpenSubtitles has no result or download fails, use Plex's own
   # on-demand subtitle search (the one from the manual player menu).
   plex_fallback: true
