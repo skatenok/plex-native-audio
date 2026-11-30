@@ -177,6 +177,8 @@ class State:
 
     # -- Subtitle download cooldown ------------------------------------
     def subtitle_allowed(self, rating_key: str, cooldown_days: int) -> bool:
+        if cooldown_days <= 0:
+            return True
         with self._lock:
             row = self._db.execute(
                 "SELECT attempted_at FROM subtitle_attempts WHERE rating_key=?",

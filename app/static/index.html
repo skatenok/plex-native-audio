@@ -258,6 +258,10 @@
       <label>Язык субтитров
         <input type="text" id="subtitleLanguage" list="langs" placeholder="ru">
       </label>
+      <label>Кулдаун поиска субтитров, дней
+        <input type="number" id="subtitleCooldown" min="0" max="3650">
+        <span class="hint">0 — искать при каждом скане без ограничения.</span>
+      </label>
       <label>Метки-исключения
         <input type="text" id="ignoreLabels" placeholder="PNA_IGNORE, SKIP_ME">
         <span class="hint">Через запятую. Тайтлы и сериалы с любой из этих меток пропускаются.</span>
@@ -386,6 +390,7 @@ function fillForm(settings) {
   el("subtitleLanguage").value = settings.subtitle_language || "ru";
   el("subtitlesSameLanguage").checked = !!settings.subtitles_same_language;
   el("trustUnknownSubtitles").checked = !!settings.trust_unknown_subtitles;
+  el("subtitleCooldown").value = settings.subtitle_cooldown_days;
   el("ignoreLabels").value = (settings.ignore_labels || []).join(", ");
   el("codecPriority").value = (settings.codec_priority || []).join(", ");
   priority = settings.priority.slice();
@@ -845,6 +850,7 @@ async function saveSettings() {
     subtitle_language: el("subtitleLanguage").value.trim(),
     subtitles_same_language: el("subtitlesSameLanguage").checked,
     trust_unknown_subtitles: el("trustUnknownSubtitles").checked,
+    subtitle_cooldown_days: Number(el("subtitleCooldown").value),
     ignore_labels: el("ignoreLabels").value.split(",").map((item) => item.trim()).filter(Boolean),
     priority: priority,
     codec_priority: el("codecPriority").value.split(",").map((item) => item.trim()).filter(Boolean)
@@ -917,6 +923,7 @@ document.addEventListener("DOMContentLoaded", () => {
   el("subtitleLanguage").addEventListener("input", markDirty);
   el("subtitlesSameLanguage").addEventListener("change", markDirty);
   el("trustUnknownSubtitles").addEventListener("change", markDirty);
+  el("subtitleCooldown").addEventListener("input", markDirty);
   el("ignoreLabels").addEventListener("input", markDirty);
   el("codecPriority").addEventListener("input", markDirty);
   el("addPriority").addEventListener("click", () => {

@@ -199,6 +199,7 @@ ENV_OVERRIDES: dict[str, tuple[str, Any]] = {
     "SUBTITLE_MODE": ("subtitles.mode", str),
     "SUBTITLE_DOWNLOAD": ("subtitles.download", _as_bool),
     "SUBTITLE_TRUST_UNKNOWN": ("subtitles.trust_unknown", _as_bool),
+    "SUBTITLE_COOLDOWN_DAYS": ("subtitles.cooldown_days", int),
     "SUBTITLE_UPLOAD_MODE": ("subtitles.upload_mode", str),
     "WEBUI_ENABLED": ("webui.enabled", _as_bool),
     "WEBUI_PORT": ("webui.port", int),
@@ -354,6 +355,11 @@ def validate_config(cfg: dict) -> list[str]:
         problems.append("ERROR: audio.codec_priority must be a list")
     if subs["upload_mode"] not in {"auto", "sidecar", "plex"}:
         problems.append(f"ERROR: subtitles.upload_mode must be auto/sidecar/plex, got {subs['upload_mode']!r}")
+    try:
+        if int(subs.get("cooldown_days", 7)) < 0:
+            problems.append("ERROR: subtitles.cooldown_days must be 0 or greater")
+    except (TypeError, ValueError):
+        problems.append("ERROR: subtitles.cooldown_days must be an integer")
 
     webui = cfg.get("webui") or {}
     if not (1 <= int(webui.get("port") or 8099) <= 65535):

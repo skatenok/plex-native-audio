@@ -25,6 +25,7 @@ def base_payload():
         "subtitle_language": "ru",
         "subtitles_same_language": True,
         "trust_unknown_subtitles": True,
+        "subtitle_cooldown_days": 7,
         "priority": ["channels", "default", "bitrate"],
         "codec_priority": ["truehd", "ac3", "aac"],
         "ignore_labels": ["PNA_IGNORE"],
@@ -81,6 +82,16 @@ def test_subtitles_same_language_maps_to_mode():
     assert values["subtitles_same_language"] is False
 
 
+def test_subtitle_cooldown_mapping():
+    payload = base_payload()
+    payload["subtitle_cooldown_days"] = 0
+    assert validate_settings(payload)["subtitle_cooldown_days"] == 0
+
+    payload["subtitle_cooldown_days"] = -1
+    with pytest.raises(SettingsError):
+        validate_settings(payload)
+
+
 def test_trust_unknown_subtitles_mapping():
     payload = base_payload()
     payload["trust_unknown_subtitles"] = False
@@ -110,6 +121,7 @@ def test_update_settings_mutates_cfg_and_persists(tmp_path):
     payload["subtitles_same_language"] = False
     payload["trust_unknown_subtitles"] = False
     payload["prefer_adult_tracks"] = False
+    payload["subtitle_cooldown_days"] = 0
 
     result = update_settings(cfg, engine, payload)
 
@@ -124,6 +136,7 @@ def test_update_settings_mutates_cfg_and_persists(tmp_path):
     assert cfg["scan"]["ignore_labels"] == ["SKIP_ME", "PNA_IGNORE"]
     assert cfg["subtitles"]["mode"] == "foreign_only"
     assert cfg["subtitles"]["trust_unknown"] is False
+    assert cfg["subtitles"]["cooldown_days"] == 0
     assert engine.refreshed == 1
     assert (tmp_path / "ui-settings.yaml").exists()
 
@@ -158,3 +171,4 @@ def test_current_settings_roundtrip():
     assert settings["subtitles_same_language"] is True
     assert settings["trust_unknown_subtitles"] is True
     assert settings["prefer_adult_tracks"] is True
+    assert settings["subtitle_cooldown_days"] == 7
