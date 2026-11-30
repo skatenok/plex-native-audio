@@ -170,6 +170,9 @@ docker compose logs -f
 
 Откройте `http://<ip-хоста>:8099/`.
 
+Обязательные переменные: `PLEX_URL` и `PLEX_TOKEN`. `TMDB_TOKEN` рекомендуется.
+Все остальные — опциональные, у них есть значения по умолчанию.
+
 Что делает `docker-compose.yml`:
 
 - запускает `skatenok/plex-native-audio:latest`;
@@ -401,39 +404,43 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 
 ### Переменные окружения
 
-| Переменная | По умолчанию | Описание |
-|---|---|---|
-| `PLEX_URL` | — | Адрес Plex Media Server |
-| `PLEX_TOKEN` | — | `X-Plex-Token` |
-| `TMDB_TOKEN` | — | v3 API key или v4 read token |
-| `OPENSUBTITLES_API_KEY` | — | API key OpenSubtitles |
-| `OPENSUBTITLES_USERNAME` / `OPENSUBTITLES_PASSWORD` | — | Аккаунт для скачивания |
-| `APPLY` | `false` | Начальное значение авто-применения; UI перекрывает |
-| `AUDIO_MODE` / `AUDIO_LANGUAGE` | `original` / — | Начальные настройки языка аудио |
-| `AUDIO_PREFER_ADULT` | `true` | Предпочитать 18+/uncensored |
-| `SUBTITLE_LANG` | `ru` | Язык субтитров |
-| `SUBTITLE_MODE` | `always` | `always` / `foreign_only` |
-| `SUBTITLE_DOWNLOAD` | `true` | Скачивать отсутствующие субтитры |
-| `SUBTITLE_TRUST_UNKNOWN` | `true` | Доверять субтитрам Unknown |
-| `SUBTITLE_UPLOAD_MODE` | `auto` | `auto` / `sidecar` / `plex` |
-| `SCAN_INTERVAL_MINUTES` | `60` | Интервал плановых сканов |
-| `SCAN_RECENT_DAYS` | `0` | Только новые за N дней |
-| `IGNORE_LABELS` | `PNA_IGNORE` | Метки-исключения через запятую |
-| `WEBUI_ENABLED` | `true` | Поднимать веб-интерфейс |
-| `WEBUI_PORT` | `8099` | Порт интерфейса |
-| `WEBUI_PASSWORD` | — | Необязательный Basic-auth пароль |
-| `UI_SETTINGS_PATH` | `/config/ui-settings.yaml` | Файл настроек из UI |
-| `STATE_PATH` | `/config/state.db` | SQLite-состояние |
-| `PUID` / `PGID` | `1000` / `1000` | uid/gid процесса |
-| `CONFIG_DIR` | `./config` | Хост-папка для `/config` в compose |
-| `MEDIA_PATH` | `./media` | Хост-путь к медиатеке для `/media` |
-| `DOCKERHUB_USER` / `TAG` | `skatenok` / `latest` | Имя образа для compose |
-| `FORCE_IPV4` | `false` | Только IPv4 для внешних запросов |
-| `SOCKS5_PROXY` | — | SOCKS5 только для TMDB/OpenSubtitles |
-| `SOCKS5_USERNAME` / `SOCKS5_PASSWORD` | — | Креды прокси |
-| `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` | — | HTTP-прокси для внешних запросов |
-| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
-| `TZ` | `Europe/Moscow` | Часовой пояс контейнера |
+**Обязательные:** `PLEX_URL`, `PLEX_TOKEN`. **Рекомендуется:** `TMDB_TOKEN`.
+Остальные помечены как `опц.` — их можно не задавать. OpenSubtitles нужен
+только для скачивания субтитров, прокси — только если требуется.
+
+| Переменная | По умолчанию | Обязательность | Описание |
+|---|---|---|---|
+| `PLEX_URL` | — | **да** | Адрес Plex Media Server |
+| `PLEX_TOKEN` | — | **да** | `X-Plex-Token` |
+| `TMDB_TOKEN` | — | реком. | v3 API key или v4 read token |
+| `OPENSUBTITLES_API_KEY` | — | опц. | API key OpenSubtitles |
+| `OPENSUBTITLES_USERNAME` / `OPENSUBTITLES_PASSWORD` | — | опц. | Аккаунт для скачивания |
+| `APPLY` | `false` | опц. | Начальное значение авто-применения; UI перекрывает |
+| `AUDIO_MODE` / `AUDIO_LANGUAGE` | `original` / — | опц. | Начальные настройки языка аудио |
+| `AUDIO_PREFER_ADULT` | `true` | опц. | Предпочитать 18+/uncensored |
+| `SUBTITLE_LANG` | `ru` | опц. | Язык субтитров |
+| `SUBTITLE_MODE` | `always` | опц. | `always` / `foreign_only` |
+| `SUBTITLE_DOWNLOAD` | `true` | опц. | Скачивать отсутствующие субтитры |
+| `SUBTITLE_TRUST_UNKNOWN` | `true` | опц. | Доверять субтитрам Unknown |
+| `SUBTITLE_UPLOAD_MODE` | `auto` | опц. | `auto` / `sidecar` / `plex` |
+| `SCAN_INTERVAL_MINUTES` | `60` | опц. | Интервал плановых сканов |
+| `SCAN_RECENT_DAYS` | `0` | опц. | Только новые за N дней |
+| `IGNORE_LABELS` | `PNA_IGNORE` | опц. | Метки-исключения через запятую |
+| `WEBUI_ENABLED` | `true` | опц. | Поднимать веб-интерфейс |
+| `WEBUI_PORT` | `8099` | опц. | Порт интерфейса |
+| `WEBUI_PASSWORD` | — | опц. | Необязательный Basic-auth пароль |
+| `UI_SETTINGS_PATH` | `/config/ui-settings.yaml` | опц. | Файл настроек из UI |
+| `STATE_PATH` | `/config/state.db` | опц. | SQLite-состояние |
+| `PUID` / `PGID` | `1000` / `1000` | опц. | uid/gid процесса |
+| `CONFIG_DIR` | `./config` | опц. | Хост-папка для `/config` в compose |
+| `MEDIA_PATH` | `./media` | опц. | Хост-путь к медиатеке для `/media` |
+| `DOCKERHUB_USER` / `TAG` | `skatenok` / `latest` | опц. | Имя образа для compose |
+| `FORCE_IPV4` | `false` | опц. | Только IPv4 для внешних запросов |
+| `SOCKS5_PROXY` | — | опц. | SOCKS5 только для TMDB/OpenSubtitles |
+| `SOCKS5_USERNAME` / `SOCKS5_PASSWORD` | — | опц. | Креды прокси |
+| `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` | — | опц. | HTTP-прокси для внешних запросов |
+| `LOG_LEVEL` | `INFO` | опц. | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `TZ` | `Europe/Moscow` | опц. | Часовой пояс контейнера |
 
 `${VAR:-default}` в `docker-compose.yml` означает: значение из `.env`, иначе
 значение по умолчанию.
@@ -470,6 +477,9 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `webui.port` | `8099` | Порт интерфейса |
 | `network.force_ipv4` | `false` | Только IPv4 |
 | `network.socks5.*` | — | SOCKS5 для TMDB/OpenSubtitles |
+
+Все ключи `config.yaml` опциональны. Обязательные параметры (`PLEX_URL`,
+`PLEX_TOKEN`) задаются в `.env` или в `plex`-секции конфига.
 
 ### SOCKS5
 

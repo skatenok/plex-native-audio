@@ -1,3 +1,10 @@
+# Plex Native Audio
+#
+# Required:  PLEX_URL, PLEX_TOKEN
+# Recommended: TMDB_TOKEN
+# Optional:  everything else (OpenSubtitles is needed only for downloading
+#            subtitles, proxies only when your network requires them)
+
 services:
   plex-native-audio:
     build:
@@ -6,12 +13,19 @@ services:
     container_name: plex-native-audio
     restart: unless-stopped
     environment:
+      # --- Required -------------------------------------------------
       PLEX_URL: ${PLEX_URL:-}
       PLEX_TOKEN: ${PLEX_TOKEN:-}
+
+      # --- Recommended: accurate original language ------------------
       TMDB_TOKEN: ${TMDB_TOKEN:-}
+
+      # --- Optional: OpenSubtitles subtitle downloads ---------------
       OPENSUBTITLES_API_KEY: ${OPENSUBTITLES_API_KEY:-}
       OPENSUBTITLES_USERNAME: ${OPENSUBTITLES_USERNAME:-}
       OPENSUBTITLES_PASSWORD: ${OPENSUBTITLES_PASSWORD:-}
+
+      # --- Optional: behavior (also editable in the web UI) ---------
       APPLY: ${APPLY:-false}
       SUBTITLE_LANG: ${SUBTITLE_LANG:-ru}
       SUBTITLE_MODE: ${SUBTITLE_MODE:-always}
@@ -24,9 +38,13 @@ services:
       AUDIO_MODE: ${AUDIO_MODE:-original}
       AUDIO_LANGUAGE: ${AUDIO_LANGUAGE:-}
       AUDIO_PREFER_ADULT: ${AUDIO_PREFER_ADULT:-true}
+
+      # --- Optional: web UI -----------------------------------------
       WEBUI_ENABLED: ${WEBUI_ENABLED:-true}
       WEBUI_PORT: ${WEBUI_PORT:-8099}
       WEBUI_PASSWORD: ${WEBUI_PASSWORD:-}
+
+      # --- Optional: network / proxy --------------------------------
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       FORCE_IPV4: ${FORCE_IPV4:-false}
       SOCKS5_PROXY: ${SOCKS5_PROXY:-}
@@ -35,12 +53,18 @@ services:
       HTTP_PROXY: ${HTTP_PROXY:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: ${NO_PROXY:-}
+
+      # --- Optional: container --------------------------------------
       STATE_PATH: /config/state.db
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       TZ: ${TZ:-Europe/Moscow}
+
+    # Optional: host paths. Defaults are ./config and ./media.
     volumes:
       - ${CONFIG_DIR:-./config}:/config
       - ${MEDIA_PATH:-./media}:/media
+
+    # Optional: only needed when the web UI is enabled.
     ports:
       - "${WEBUI_PORT:-8099}:${WEBUI_PORT:-8099}"
