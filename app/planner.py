@@ -18,7 +18,14 @@ COMMENTARY_MARKERS = (
     "description track",
 )
 HI_MARKERS = ("sdh", "hearing impaired", "hearing-impaired", "(hi)", " cc ")
-FORCED_MARKERS = ("forced", "форс")
+FORCED_MARKERS = (
+    "forced",
+    "форс",
+    # Crunchyroll/ASS tracks often name signs/songs subtitles this way and
+    # leave the forced flag unset.
+    "надпис",
+    "signs",
+)
 ADULT_MARKERS = (
     "18+",
     "18 +",

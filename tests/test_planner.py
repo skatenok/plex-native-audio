@@ -8,6 +8,7 @@ from app.planner import (
     describe_stream,
     is_adult_track,
     is_atmos,
+    is_forced_subtitle,
 )
 
 
@@ -148,6 +149,31 @@ def test_choose_audio_first_fallback():
     chosen, note = choose_audio(audio, "ja", fallback="first")
     assert chosen["id"] == "2"
     assert "first track" in note
+
+
+def test_russian_signs_track_is_not_full():
+    signs = stream(
+        6,
+        3,
+        "rus",
+        codec="ass",
+        title="Русский ASS Надписи Crunchyroll",
+    )
+    full = stream(
+        7,
+        3,
+        "rus",
+        codec="ass",
+        title="Русский ASS Полные Crunchyroll",
+    )
+    chosen, needs_download, note = choose_subtitle([signs, full], "ru")
+    assert chosen["id"] == "7"
+    assert needs_download is False
+    assert note is None
+
+
+def test_english_signs_track_is_not_full():
+    assert is_forced_subtitle(stream(6, 3, "eng", codec="ass", title="Signs & Songs")) is True
 
 
 def test_choose_subtitle_prefers_full_text_track():
