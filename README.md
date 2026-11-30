@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.14`
+- 📦 Теги: `latest`, `0.3.15`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -425,6 +425,9 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `UI_SETTINGS_PATH` | `/config/ui-settings.yaml` | Файл настроек из UI |
 | `STATE_PATH` | `/config/state.db` | SQLite-состояние |
 | `PUID` / `PGID` | `1000` / `1000` | uid/gid процесса |
+| `CONFIG_DIR` | `./config` | Хост-папка для `/config` в compose |
+| `MEDIA_PATH` | `./media` | Хост-путь к медиатеке для `/media` |
+| `DOCKERHUB_USER` / `TAG` | `skatenok` / `latest` | Имя образа для compose |
 | `FORCE_IPV4` | `false` | Только IPv4 для внешних запросов |
 | `SOCKS5_PROXY` | — | SOCKS5 только для TMDB/OpenSubtitles |
 | `SOCKS5_USERNAME` / `SOCKS5_PASSWORD` | — | Креды прокси |
@@ -620,3 +623,4 @@ README.md
 - Plex token: <https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/>
 - TMDB API: <https://www.themoviedb.org/settings/api>
 - OpenSubtitles: <https://www.opensubtitles.com>
+

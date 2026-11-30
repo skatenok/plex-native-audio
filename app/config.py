@@ -289,8 +289,10 @@ def load_config(explicit: str | None = None) -> dict:
 
     cfg = _expand(cfg)
 
-    # Running from source on Windows should not try to create C:\config.
-    if os.name == "nt":
+    # Running from source outside a container should use ./config, while the
+    # Docker image keeps /config (the directory exists there).
+    local_defaults = os.name == "nt" or not Path("/config").exists()
+    if local_defaults:
         if cfg["state_path"] == DEFAULTS["state_path"]:
             cfg["state_path"] = str(Path("config") / "state.db")
         if cfg["ui_settings_path"] == DEFAULTS["ui_settings_path"]:
