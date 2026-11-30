@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.15`
+- 📦 Теги: `latest`, `0.3.16`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -372,6 +372,9 @@ language:
 - субтитры с языком `Unknown` считаются правильными
   (`subtitles.trust_unknown: true`);
 - если подходящих нет — поиск и скачивание на OpenSubtitles;
+- поиск идёт по IMDb/TMDB id сериала + сезон/серия, затем по moviehash,
+  затем по названию (английское/original из TMDB, потом название из Plex);
+- если по названию пришёл другой сезон/серия, такой результат отбрасывается;
 - файл сохраняется как `Movie.ru.srt` рядом с видео или загружается в Plex.
 
 `subtitles.mode: always` ставит субтитры всегда, `foreign_only` — только когда
@@ -572,7 +575,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             112 тестов
+tests/             115 тестов
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml
@@ -633,4 +636,5 @@ README.md
 - Plex token: <https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/>
 - TMDB API: <https://www.themoviedb.org/settings/api>
 - OpenSubtitles: <https://www.opensubtitles.com>
+
 

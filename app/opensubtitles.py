@@ -35,6 +35,8 @@ class Candidate:
     hearing_impaired: bool
     release: str
     score: float
+    season: int | None = None
+    episode: int | None = None
 
 
 def movie_hash(path: str | Path, chunk_size: int = 65536) -> str:
@@ -118,6 +120,8 @@ class OpenSubtitlesClient:
                 params["parent_imdb_id"] = parent_imdb
             elif parent_tmdb:
                 params["parent_tmdb_id"] = parent_tmdb
+            elif query:
+                params["query"] = query
             params["season_number"] = int(season)
             params["episode_number"] = int(episode)
         else:
@@ -133,11 +137,49 @@ class OpenSubtitlesClient:
         if moviehash:
             params["moviehash"] = moviehash
 
-        payload = self._get("/subtitles", params)
-        candidates = self._parse(payload)
+        def fetch(query_params: dict) -> list[Candidate]:
+            return self._parse(self._get("/subtitles", query_params))
+
+        candidates = fetch(params)
         if not candidates and moviehash:
             params.pop("moviehash", None)
-            candidates = self._parse(self._get("/subtitles", params))
+            candidates = fetch(params)
+
+        # Anime and localized titles often have no matching IMDb/TMDB id in
+        # Plex. Fall back to the title, like Plex's manual subtitle search.
+        if not candidates and query:
+            fallback: dict[str, Any] = {
+                "languages": language,
+                "type": params["type"],
+                "query": query,
+            }
+            if is_episode:
+                fallback["season_number"] = int(season)
+                fallback["episode_number"] = int(episode)
+            if fallback != params:
+                log.debug("OpenSubtitles fallback by title: %s", query)
+                candidates = fetch(fallback)
+            if not candidates and is_episode:
+                fallback.pop("season_number", None)
+                fallback.pop("episode_number", None)
+                if fallback != params:
+                    candidates = fetch(fallback)
+
+        if is_episode and candidates:
+            # When a title fallback is used, OpenSubtitles may return other
+            # seasons/episodes. Prefer exact matches; if feature details are
+            # present but none match, do not download a wrong episode.
+            exact = [
+                candidate
+                for candidate in candidates
+                if candidate.season is None
+                or (
+                    candidate.season == int(season)
+                    and candidate.episode == int(episode)
+                )
+            ]
+            candidates = exact
+
         candidates.sort(key=lambda candidate: candidate.score, reverse=True)
         return candidates
 
@@ -296,6 +338,9 @@ class OpenSubtitlesClient:
             hearing_impaired = bool(attributes.get("hearing_impaired"))
             downloads = int(attributes.get("download_count") or 0)
             ratings = float(attributes.get("ratings") or 0)
+            feature = attributes.get("feature_details") or {}
+            season = feature.get("season_number")
+            episode = feature.get("episode_number")
 
             score = 0.0
             if hash_match:
@@ -320,9 +365,18 @@ class OpenSubtitlesClient:
                     hearing_impaired=hearing_impaired,
                     release=release or file_name,
                     score=score,
+                    season=_optional_int(season),
+                    episode=_optional_int(episode),
                 )
             )
         return candidates
+
+
+def _optional_int(value: Any) -> int | None:
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _digits(value: str | None) -> str | None:

@@ -1,6 +1,76 @@
 from app.opensubtitles import OpenSubtitlesClient, movie_hash
 
 
+def episode_payload(season=1, episode=1):
+    return {
+        "data": [
+            {
+                "attributes": {
+                    "language": "ru",
+                    "download_count": 50,
+                    "hearing_impaired": False,
+                    "foreign_parts_only": False,
+                    "moviehash_match": False,
+                    "format": "srt",
+                    "release": "Grand.Blue.Dreaming.S01E01",
+                    "feature_details": {
+                        "season_number": season,
+                        "episode_number": episode,
+                    },
+                    "files": [{"file_id": 77, "file_name": "grand.blue.ru.srt"}],
+                }
+            }
+        ]
+    }
+
+
+class FakeOpenSubtitles(OpenSubtitlesClient):
+    def __init__(self, payload=None):
+        super().__init__("api-key")
+        self.calls = []
+        self.payload = payload or episode_payload()
+
+    def _get(self, path, params=None):
+        self.calls.append(dict(params or {}))
+        if (params or {}).get("query") == "Grand Blue":
+            return self.payload
+        return {"data": []}
+
+
+def test_search_falls_back_to_title_for_episodes():
+    client = FakeOpenSubtitles()
+    candidates = client.search(
+        parent_imdb_id="1234567",
+        season=1,
+        episode=1,
+        query="Grand Blue",
+    )
+
+    assert candidates and candidates[0].file_id == 77
+    assert client.calls[0]["parent_imdb_id"] == "1234567"
+    assert any(call.get("query") == "Grand Blue" for call in client.calls)
+
+
+def test_search_uses_query_when_no_parent_id():
+    client = FakeOpenSubtitles()
+    candidates = client.search(season=1, episode=1, query="Grand Blue")
+
+    assert candidates
+    assert client.calls[0]["query"] == "Grand Blue"
+    assert "parent_imdb_id" not in client.calls[0]
+
+
+def test_search_rejects_wrong_episode_from_title_fallback():
+    client = FakeOpenSubtitles(payload=episode_payload(season=2, episode=5))
+    candidates = client.search(
+        parent_imdb_id="1234567",
+        season=1,
+        episode=1,
+        query="Grand Blue",
+    )
+    assert candidates == []
+
+
 def test_parse_prefers_hash_match_and_non_forced():
     payload = {
         "data": [

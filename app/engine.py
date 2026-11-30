@@ -368,9 +368,23 @@ class Engine:
                     digest = None
                 break
 
-        query = None
-        if not (target.imdb_id or target.tmdb_id or is_episode):
-            query = str(item.get("grandparentTitle") or item.get("title") or "")
+        details = target.details or {}
+        if is_episode:
+            # TMDB gives the original/English title, which OpenSubtitles
+            # usually indexes better than a localized Plex title.
+            query = str(
+                details.get("title")
+                or item.get("grandparentTitle")
+                or item.get("originalTitle")
+                or ""
+            ).strip() or None
+        else:
+            query = str(
+                details.get("title")
+                or item.get("title")
+                or item.get("originalTitle")
+                or ""
+            ).strip() or None
 
         try:
             candidates = self.os_client.search(
