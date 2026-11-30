@@ -37,6 +37,10 @@ log = logging.getLogger(__name__)
 
 PROCESSED_STATUSES = {"applied", "downloaded+applied"}
 
+# Bump this when track/subtitle selection rules change, so already processed
+# items are evaluated once with the new logic.
+SELECTION_RULES_VERSION = 2
+
 
 def settings_fingerprint(cfg: dict) -> str:
     """Hash of the settings that affect track selection.
@@ -67,6 +71,7 @@ def settings_fingerprint(cfg: dict) -> str:
             for entry in cfg["plex"].get("user_tokens") or []
             if isinstance(entry, dict)
         ],
+        "rules_version": SELECTION_RULES_VERSION,
     }
     payload = json.dumps(data, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
