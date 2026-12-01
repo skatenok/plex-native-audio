@@ -39,6 +39,9 @@ class FakeState:
     def subtitle_allowed(self, rating_key, cooldown_days):
         return True
 
+    def subtitle_cooldown_remaining(self, rating_key, cooldown_days):
+        return 0
+
     def mark_subtitle_attempt(self, rating_key, result):
         pass
 
@@ -261,6 +264,9 @@ def test_cooldown_still_allows_plex_subtitles():
     class CooldownState(FakeState):
         def subtitle_allowed(self, rating_key, cooldown_days):
             return False
+
+        def subtitle_cooldown_remaining(self, rating_key, cooldown_days):
+            return 86400
 
     class NeverSearch(FakeSubtitles):
         available = True

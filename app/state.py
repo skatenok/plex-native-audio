@@ -177,16 +177,21 @@ class State:
 
     # -- Subtitle download cooldown ------------------------------------
     def subtitle_allowed(self, rating_key: str, cooldown_days: int) -> bool:
+        return self.subtitle_cooldown_remaining(rating_key, cooldown_days) <= 0
+
+    def subtitle_cooldown_remaining(self, rating_key: str, cooldown_days: int) -> int:
+        """Seconds until the next OpenSubtitles attempt; 0 when allowed."""
         if cooldown_days <= 0:
-            return True
+            return 0
         with self._lock:
             row = self._db.execute(
                 "SELECT attempted_at FROM subtitle_attempts WHERE rating_key=?",
                 (str(rating_key),),
             ).fetchone()
         if not row:
-            return True
-        return row["attempted_at"] < int(time.time()) - cooldown_days * 86400
+            return 0
+        remaining = row["attempted_at"] + cooldown_days * 86400 - int(time.time())
+        return max(0, remaining)
 
     def mark_subtitle_attempt(self, rating_key: str, result: str) -> None:
         with self._lock:

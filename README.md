@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.27`
+- 📦 Теги: `latest`, `0.3.28`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -402,6 +402,9 @@ language:
   снова пробует OpenSubtitles;
 - ошибки поиска/скачивания пишутся в лог с названием тайтла и причиной
   (`WARNING`), а при ручном применении — в блок «Ошибки применения»;
+- если OpenSubtitles не вызывается, в логе теперь явно видно причину:
+  `OpenSubtitles cooldown ...` или порядок источников; при вызове пишется
+  `Searching OpenSubtitles` и число найденных кандидатов.
 - поиск идёт по IMDb/TMDB id сериала + сезон/серия, затем по moviehash,
   затем по названию (английское/original из TMDB, потом название из Plex);
 - порядок источников задаётся `subtitles.provider_priority`
@@ -695,6 +698,7 @@ README.md
 - Plex token: <https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/>
 - TMDB API: <https://www.themoviedb.org/settings/api>
 - OpenSubtitles: <https://www.opensubtitles.com>
+
 
 
 

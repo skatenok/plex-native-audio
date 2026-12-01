@@ -18,6 +18,8 @@ def test_subtitle_cooldown_can_be_disabled(tmp_path):
         state.mark_subtitle_attempt("1", "not-found")
         assert state.subtitle_allowed("1", 0) is True
         assert state.subtitle_allowed("1", 7) is False
+        assert state.subtitle_cooldown_remaining("1", 7) > 0
+        assert state.subtitle_cooldown_remaining("1", 0) == 0
     finally:
         state.close()
 

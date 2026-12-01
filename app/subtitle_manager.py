@@ -49,8 +49,15 @@ class SubtitleManager:
         rating_key = str(item.get("ratingKey"))
         title = plan.title
         cooldown = int(self.cfg["subtitles"]["cooldown_days"])
-        cooldown_blocked = not self.state.subtitle_allowed(rating_key, cooldown)
+        remaining = self.state.subtitle_cooldown_remaining(rating_key, cooldown)
+        cooldown_blocked = remaining > 0
         if cooldown_blocked:
+            days_left = max(1, (remaining + 86399) // 86400)
+            log.info(
+                "OpenSubtitles cooldown for %s: ~%s day(s) left; trying Plex",
+                title,
+                days_left,
+            )
             plan.notes.append("OpenSubtitles retry cooldown; trying Plex")
 
         video_name = file_stem(plan.parts[0].file) if plan.parts and plan.parts[0].file else ""
@@ -137,6 +144,7 @@ class SubtitleManager:
             ).strip() or None
 
         try:
+            log.info("Searching OpenSubtitles for %s", title)
             candidates = self.os_client.search(
                 language=self.subtitle_language,
                 imdb_id=None if is_episode else target.imdb_id,
@@ -148,6 +156,7 @@ class SubtitleManager:
                 moviehash=digest,
                 query=query,
             )
+            log.info("OpenSubtitles returned %s candidate(s) for %s", len(candidates), title)
         except OpenSubtitlesError as exc:
             return self._failure(
                 item,
