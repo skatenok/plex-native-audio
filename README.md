@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.23`
+- 📦 Теги: `latest`, `0.3.24`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -612,7 +612,11 @@ app/
   planner.py       выбор аудио/субтитров
   opensubtitles.py поиск/скачивание, moviehash
   subtitles.py     sidecar-файлы, кодировки, upload
-  engine.py        сканирование и применение
+  engine.py        оркестрация обработки тайтлов
+  scanner.py       обход библиотек и пропуск обработанных
+  subtitle_manager.py скачивание/поиск субтитров, fallback Plex, квоты
+  track_applier.py применение дорожек в Plex и описание изменений
+  settings_hash.py отпечаток настроек обработки
   settings.py      валидация и сохранение настроек UI
   webui.py         HTTP-сервер интерфейса
   static/index.html
@@ -685,6 +689,7 @@ README.md
 - Plex token: <https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/>
 - TMDB API: <https://www.themoviedb.org/settings/api>
 - OpenSubtitles: <https://www.opensubtitles.com>
+
 
 
 

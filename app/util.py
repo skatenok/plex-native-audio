@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
+
+def file_stem(path: str) -> str:
+    return Path(str(path).replace("\\", "/")).stem
+
 
 _SECRET_PATTERNS = (
     re.compile(r"(api_key=)[^&\s\"']+", re.IGNORECASE),
