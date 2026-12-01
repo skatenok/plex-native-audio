@@ -252,6 +252,35 @@ def test_quota_flag_skips_opensubtitles_for_rest_of_scan():
     assert result.status == "downloaded+applied"
 
 
+def test_cooldown_still_allows_plex_subtitles():
+    before = item()
+    del before["Media"][0]["Part"][0]["Stream"][3]
+    after = copy.deepcopy(before)
+    after["Media"][0]["Part"][0]["Stream"].append(stream(9, 3, "rus", codec="srt"))
+
+    class CooldownState(FakeState):
+        def subtitle_allowed(self, rating_key, cooldown_days):
+            return False
+
+    class NeverSearch(FakeSubtitles):
+        available = True
+        can_download = True
+
+        def search(self, **kwargs):
+            raise AssertionError("OpenSubtitles must be skipped during cooldown")
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["plex"]["user_tokens"] = []
+    cfg["subtitles"]["plex_fallback"] = True
+    plex = PlexSubtitleFallback(before, after)
+    engine = Engine(cfg, plex, resolver=None, os_client=NeverSearch(), state=CooldownState())
+
+    result = engine._process(before, Target(lang="ko", source="test"), apply=True)
+
+    assert plex.downloads == ["/library/streams/99"]
+    assert result.status == "downloaded+applied"
+
+
 def test_unknown_language_is_skipped():
     engine = make_engine()
     result = engine._process(item(), Target(lang=None, source="unknown"), apply=True)

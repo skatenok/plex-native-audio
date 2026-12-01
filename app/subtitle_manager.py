@@ -49,9 +49,9 @@ class SubtitleManager:
         rating_key = str(item.get("ratingKey"))
         title = plan.title
         cooldown = int(self.cfg["subtitles"]["cooldown_days"])
-        if not self.state.subtitle_allowed(rating_key, cooldown):
-            plan.notes.append("subtitle download skipped (retry cooldown)")
-            return item, plan, False
+        cooldown_blocked = not self.state.subtitle_allowed(rating_key, cooldown)
+        if cooldown_blocked:
+            plan.notes.append("OpenSubtitles retry cooldown; trying Plex")
 
         video_name = file_stem(plan.parts[0].file) if plan.parts and plan.parts[0].file else ""
         release_terms = self.cfg["subtitles"].get("release_priority") or []
@@ -66,6 +66,15 @@ class SubtitleManager:
             item, plan, ok = self._ensure_subtitles_via_plex(item, plan, target)
             if ok:
                 return item, plan, True
+            if cooldown_blocked:
+                return item, plan, False
+
+        if cooldown_blocked:
+            if bool(self.cfg["subtitles"].get("plex_fallback", True)):
+                item, plan, ok = self._ensure_subtitles_via_plex(item, plan, target)
+                if ok:
+                    return item, plan, True
+            return item, plan, False
 
         if self._os_quota_exhausted:
             return self._failure(
