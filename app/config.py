@@ -86,6 +86,7 @@ DEFAULTS: dict[str, Any] = {
         # Use Plex's own on-demand subtitle search (same as the manual search
         # in the player) when OpenSubtitles has no result or fails.
         "plex_fallback": True,
+        "plex_refresh_timeout": 90,
         # auto: write a sidecar file when the media path is mapped, otherwise upload to Plex
         # sidecar: always write next to the video
         # plex: always upload through the Plex API
@@ -216,6 +217,7 @@ ENV_OVERRIDES: dict[str, tuple[str, Any]] = {
     "SUBTITLE_RELEASE_PRIORITY": ("subtitles.release_priority", _as_csv),
     "SUBTITLE_MATCH_RELEASE": ("subtitles.match_release", _as_bool),
     "SUBTITLE_PLEX_FALLBACK": ("subtitles.plex_fallback", _as_bool),
+    "SUBTITLE_PLEX_REFRESH_TIMEOUT": ("subtitles.plex_refresh_timeout", int),
     "SUBTITLE_COOLDOWN_DAYS": ("subtitles.cooldown_days", int),
     "SUBTITLE_UPLOAD_MODE": ("subtitles.upload_mode", str),
     "WEBUI_ENABLED": ("webui.enabled", _as_bool),

@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.26`
+- 📦 Теги: `latest`, `0.3.27`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -393,6 +393,9 @@ language:
 - если OpenSubtitles не дал результата или скачивание не удалось, используется
   встроенный поиск Plex — тот же, что в ручном меню (нужен Plex Pass);
   отключается через `subtitles.plex_fallback: false`;
+- Plex скачивает субтитры асинхронно: приложение ждёт появления дорожки до
+  `subtitles.plex_refresh_timeout` секунд. Если она не появилась, тайтл
+  остаётся в списке «ожидают индексации» и не считается применённым;
 - при исчерпании суточной квоты OpenSubtitles (`HTTP 406`,
   `remaining: -1`) приложение переключается на Plex **до конца текущего
   сканирования**, не тратя запросы на каждый следующий тайтл; следующий скан
@@ -462,6 +465,7 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `SUBTITLE_RELEASE_PRIORITY` | — | опц. | Приоритетные слова релиза/провайдера |
 | `SUBTITLE_MATCH_RELEASE` | `true` | опц. | Сравнивать релиз с именем файла |
 | `SUBTITLE_PLEX_FALLBACK` | `true` | опц. | Использовать поиск субтитров Plex, если OpenSubtitles не сработал |
+| `SUBTITLE_PLEX_REFRESH_TIMEOUT` | `90` | опц. | Секунды ожидания индексации Plex-субтитра |
 | `SUBTITLE_COOLDOWN_DAYS` | `7` | опц. | Кулдаун OpenSubtitles; `0` — без ограничения |
 | `SUBTITLE_UPLOAD_MODE` | `auto` | опц. | `auto` / `sidecar` / `plex` |
 | `SCAN_INTERVAL_MINUTES` | `60` | опц. | Интервал плановых сканов |
@@ -515,6 +519,7 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `subtitles.release_priority` | `[]` | Приоритетные слова релиза/провайдера |
 | `subtitles.match_release` | `true` | Сравнивать релиз с именем файла |
 | `subtitles.plex_fallback` | `true` | Если OpenSubtitles не сработал, искать через Plex (Plex Pass) |
+| `subtitles.plex_refresh_timeout` | `90` | Сколько секунд ждать индексации скачанного Plex субтитра |
 | `subtitles.cooldown_days` | `7` | Кулдаун повторного поиска в OpenSubtitles; `0` — без ограничения |
 | `subtitles.accept_forced_fallback` | `false` | Брать forced, если Full нет |
 | `subtitles.upload_mode` | `auto` | `auto` / `sidecar` / `plex` |
@@ -623,7 +628,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             132 теста
+tests/             133 теста
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml
@@ -690,6 +695,7 @@ README.md
 - Plex token: <https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/>
 - TMDB API: <https://www.themoviedb.org/settings/api>
 - OpenSubtitles: <https://www.opensubtitles.com>
+
 
 
 

@@ -382,21 +382,39 @@ class SubtitleManager:
             best.get("displayTitle") or best.get("title") or best.get("language") or best.get("key"),
         )
         try:
-            self.plex.download_subtitle(rating_key, str(best["key"]))
+            self.plex.download_subtitle(
+                rating_key,
+                str(best["key"]),
+                codec=best.get("codec"),
+                language=best.get("languageCode") or best.get("language"),
+                hearingImpaired=best.get("hearingImpaired"),
+                forced=best.get("forced"),
+                providerTitle=best.get("providerTitle"),
+            )
         except PlexError as exc:
             log.warning("Plex subtitle download failed for %s: %s", title, exc)
             plan.notes.append(f"Plex subtitle download failed: {exc}")
             return item, plan, False
 
-        self.state.mark_subtitle_attempt(rating_key, "ok")
-        plan.notes.append("subtitle downloaded via Plex")
+        plan.notes.append("subtitle download requested via Plex")
         try:
             self.plex.refresh(rating_key)
         except PlexError as exc:
             log.debug("Refresh failed for %s: %s", title, exc)
 
-        item = self._wait_for_subtitles(rating_key, int(self.cfg["subtitles"]["refresh_timeout"]))
+        timeout = int(self.cfg["subtitles"].get("plex_refresh_timeout", 90))
+        item = self._wait_for_subtitles(rating_key, timeout)
         new_plan = build_plan(item, plan.target, self.cfg, title)
+        if new_plan.needs_subtitle:
+            log.warning(
+                "Plex subtitle for %s was requested but not indexed within %ss",
+                title,
+                timeout,
+            )
+            new_plan.notes.append("Plex subtitle not indexed yet")
+            return item, new_plan, False
+
+        self.state.mark_subtitle_attempt(rating_key, "ok")
         new_plan.notes.append("subtitle downloaded via Plex")
         return item, new_plan, True
 

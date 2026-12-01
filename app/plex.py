@@ -178,12 +178,17 @@ class PlexClient:
             or as_list(container.get("Video"))
         )
 
-    def download_subtitle(self, rating_key: str | int, stream_key: str) -> None:
+    def download_subtitle(self, rating_key: str | int, stream_key: str, **extra: Any) -> None:
         """Ask Plex to download one result of the on-demand subtitle search."""
+        params: dict[str, Any] = {"key": stream_key}
+        for key in ("codec", "language", "hearingImpaired", "forced", "providerTitle"):
+            value = extra.get(key)
+            if value not in (None, ""):
+                params[key] = value
         self._request(
             "PUT",
             f"/library/metadata/{rating_key}/subtitles",
-            {"key": stream_key},
+            params,
         )
 
     # -- helpers --------------------------------------------------------

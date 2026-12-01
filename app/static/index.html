@@ -852,8 +852,11 @@ function renderState(state) {
   const parts = [];
   if (state.last_scan_at) parts.push("Скан: " + formatTime(state.last_scan_at));
   if (state.last_apply) {
-    const skipped = state.last_apply.skipped || 0;
-    parts.push(`Применено: ${state.last_apply.applied}, исключено: ${skipped}, ошибок: ${state.last_apply.failed}`);
+    const pending = state.last_apply.pending || 0;
+    parts.push(
+      `Применено: ${state.last_apply.applied}, ожидают: ${pending}, ` +
+      `исключено: ${state.last_apply.skipped || 0}, ошибок: ${state.last_apply.failed}`
+    );
   }
   parts.push("v" + state.version);
   el("meta").textContent = parts.join(" · ");

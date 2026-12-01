@@ -24,7 +24,7 @@ class FakePlex:
     def search_subtitles(self, rating_key, language):
         return []
 
-    def download_subtitle(self, rating_key, stream_key):
+    def download_subtitle(self, rating_key, stream_key, **kwargs):
         pass
 
 
@@ -203,7 +203,7 @@ class PlexSubtitleFallback(FakePlex):
             }
         ]
 
-    def download_subtitle(self, rating_key, stream_key):
+    def download_subtitle(self, rating_key, stream_key, **kwargs):
         self.downloads.append(stream_key)
         self.downloaded = True
 
@@ -279,6 +279,31 @@ def test_cooldown_still_allows_plex_subtitles():
 
     assert plex.downloads == ["/library/streams/99"]
     assert result.status == "downloaded+applied"
+
+
+def test_plex_subtitle_not_indexed_is_not_marked_applied():
+    before = item()
+    del before["Media"][0]["Part"][0]["Stream"][3]
+    after = copy.deepcopy(before)  # Plex has not indexed the subtitle yet
+    after["Media"][0]["Part"][0]["Stream"].append(stream(9, 3, "rus", codec="srt"))
+    # Return the unindexed item even after the download request.
+    after_without_subtitle = copy.deepcopy(before)
+
+    class NotIndexed(PlexSubtitleFallback):
+        def item(self, rating_key):
+            return after_without_subtitle
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["plex"]["user_tokens"] = []
+    cfg["subtitles"]["plex_fallback"] = True
+    cfg["subtitles"]["plex_refresh_timeout"] = 0
+    plex = NotIndexed(before, after)
+    engine = Engine(cfg, plex, resolver=None, os_client=FakeSubtitles(), state=FakeState())
+
+    result = engine._process(before, Target(lang="ko", source="test"), apply=True)
+
+    assert plex.downloads == ["/library/streams/99"]
+    assert result.status == "subs-missing"
 
 
 def test_unknown_language_is_skipped():

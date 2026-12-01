@@ -214,6 +214,7 @@ class WebUI:
 
     def _apply_worker(self, keys: list[str], skip_keys: list[str]) -> None:
         applied = 0
+        pending = 0
         failed = 0
         skipped = 0
         remaining: list[dict[str, Any]] = []
@@ -237,9 +238,14 @@ class WebUI:
                         }
                     )
                     continue
-                if result.status in {"applied", "downloaded+applied", "ok", "downloaded"}:
+                if result.status in {"applied", "downloaded+applied", "ok"}:
                     applied += 1
                     applied_ok = True
+                elif result.status == "downloaded":
+                    # Subtitle was saved, but Plex has not indexed it yet.
+                    pending += 1
+                    applied_ok = False
+                    remaining.append(_serialize(result, applied=False))
                 else:
                     failed += 1
                     applied_ok = False
@@ -251,7 +257,7 @@ class WebUI:
                             "notes": list(result.notes or []),
                         }
                     )
-                if result.changes and not applied_ok:
+                if result.changes and not applied_ok and result.status != "downloaded":
                     remaining.append(_serialize(result, applied=False))
 
             with self._lock:
@@ -262,6 +268,7 @@ class WebUI:
                 self._last_apply = {
                     "at": time.time(),
                     "applied": applied,
+                    "pending": pending,
                     "failed": failed,
                     "skipped": skipped,
                     "errors": errors,
@@ -269,7 +276,8 @@ class WebUI:
             suffix = " — подробности ниже" if failed else ""
             self._finish(
                 "ok",
-                f"Применено: {applied}, исключено: {skipped}, с ошибками: {failed}{suffix}",
+                f"Применено: {applied}, ожидают индексации: {pending},"
+                f" исключено: {skipped}, с ошибками: {failed}{suffix}",
             )
         except Exception as exc:
             log.exception("Web UI apply failed")

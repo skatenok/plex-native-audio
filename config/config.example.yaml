@@ -59,6 +59,9 @@ subtitles:
   # If OpenSubtitles has no result or download fails, use Plex's own
   # on-demand subtitle search (the one from the manual player menu).
   plex_fallback: true
+  # Plex downloads subtitles asynchronously; wait this many seconds for the
+  # new subtitle track to appear before marking the item as not applied.
+  plex_refresh_timeout: 90
   # auto - sidecar when the media path is mapped, otherwise upload via Plex
   upload_mode: auto
   cooldown_days: 7
