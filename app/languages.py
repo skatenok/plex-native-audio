@@ -196,6 +196,34 @@ def to_iso2(code: str | None) -> str | None:
 
 
 @lru_cache(maxsize=2048)
+def to_iso3(code: str | None) -> str | None:
+    """Return an ISO-639-2/B code such as ``rus``.
+
+    Plex's on-demand subtitle API is used by the web client with three-letter
+    codes (``eng``, ``rus``), while TMDB/OpenSubtitles use two-letter codes.
+    """
+    canonical_code = canonical(code)
+    if not canonical_code:
+        return None
+    if len(canonical_code) == 3:
+        return canonical_code
+    try:
+        language = pycountry.languages.get(alpha_2=canonical_code)
+    except (KeyError, LookupError):
+        language = None
+    if language is None:
+        try:
+            language = pycountry.languages.lookup(canonical_code)
+        except LookupError:
+            return None
+    return (
+        getattr(language, "bibliographic", None)
+        or getattr(language, "alpha_3", None)
+        or canonical_code
+    ).lower()
+
+
+@lru_cache(maxsize=2048)
 def language_name(code: str | None) -> str:
     if not code:
         return "unknown"

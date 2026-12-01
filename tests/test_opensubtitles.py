@@ -75,6 +75,88 @@ def test_search_rejects_wrong_episode_from_title_fallback():
     assert candidates == []
 
 
+def test_title_fallback_rejects_unrelated_show():
+    payload = episode_payload()
+    payload["data"][0]["attributes"]["feature_details"].update(
+        {
+            "feature_type": "episode",
+            "title": "The Case of the Missing",
+            "movie_name": "Sherlock Holmes in the 22nd Century",
+        }
+    )
+    client = FakeOpenSubtitles(payload=payload)
+    candidates = client.search(
+        parent_imdb_id="1234567",
+        season=1,
+        episode=1,
+        query="Grand Blue",
+        title_hints=["Battle Angel", "Angel of the Battle"],
+    )
+
+    assert candidates == []
+
+
+def test_title_fallback_keeps_related_show():
+    payload = episode_payload()
+    payload["data"][0]["attributes"]["feature_details"].update(
+        {
+            "feature_type": "episode",
+            "title": "Angel of the Battle",
+            "movie_name": "Battle Angel Alita",
+        }
+    )
+    client = FakeOpenSubtitles(payload=payload)
+    candidates = client.search(
+        parent_imdb_id="1234567",
+        season=1,
+        episode=1,
+        query="Grand Blue",
+        title_hints=["Battle Angel", "Angel of the Battle"],
+    )
+
+    assert [candidate.file_id for candidate in candidates] == [77]
+
+
+def test_episode_search_rejects_movie_feature():
+    payload = episode_payload()
+    payload["data"][0]["attributes"]["feature_details"]["feature_type"] = "movie"
+    client = FakeOpenSubtitles(payload=payload)
+    candidates = client.search(
+        parent_imdb_id="1234567",
+        season=1,
+        episode=1,
+        query="Grand Blue",
+    )
+
+    assert candidates == []
+
+
+def test_movie_search_rejects_conflicting_imdb_id():
+    payload = {
+        "data": [
+            {
+                "attributes": {
+                    "language": "ru",
+                    "download_count": 10,
+                    "format": "srt",
+                    "release": "wrong",
+                    "feature_details": {
+                        "feature_type": "movie",
+                        "title": "Battle Angel",
+                        "movie_name": "Battle Angel",
+                        "imdb_id": 999,
+                    },
+                    "files": [{"file_id": 5, "file_name": "wrong.srt"}],
+                }
+            }
+        ]
+    }
+    client = FakeOpenSubtitles(payload=payload)
+    candidates = client.search(imdb_id="12345", query="Grand Blue")
+
+    assert candidates == []
+
+
 def test_parse_prefers_hash_match_and_non_forced():
     payload = {
         "data": [

@@ -189,14 +189,17 @@ class PlexSubtitleFallback(FakePlex):
         self.after = after
         self.downloaded = False
         self.downloads = []
+        self.searches = []
+        self.refreshes = 0
 
     def item(self, rating_key):
         return self.after if self.downloaded else self.before
 
     def refresh(self, rating_key, force=True):
-        pass
+        self.refreshes += 1
 
     def search_subtitles(self, rating_key, language):
+        self.searches.append(language)
         return [
             {
                 "key": "/library/streams/99",
@@ -225,6 +228,33 @@ def test_plex_subtitle_fallback_when_opensubtitles_unavailable():
 
     result = engine._process(before, Target(lang="ko", source="test"), apply=True)
 
+    assert plex.downloads == ["/library/streams/99"]
+    assert plex.searches == ["ru"]
+    # Plex indexed the subtitle immediately, so no forced refresh is needed.
+    assert plex.refreshes == 0
+    assert result.status == "downloaded+applied"
+
+
+def test_plex_search_retries_with_three_letter_language():
+    before = item()
+    del before["Media"][0]["Part"][0]["Stream"][3]
+    after = copy.deepcopy(before)
+    after["Media"][0]["Part"][0]["Stream"].append(stream(9, 3, "rus", codec="srt"))
+
+    class RetryInIso3(PlexSubtitleFallback):
+        def search_subtitles(self, rating_key, language):
+            results = super().search_subtitles(rating_key, language)
+            return results if language == "rus" else []
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["plex"]["user_tokens"] = []
+    cfg["subtitles"]["plex_fallback"] = True
+    plex = RetryInIso3(before, after)
+    engine = Engine(cfg, plex, resolver=None, os_client=FakeSubtitles(), state=FakeState())
+
+    result = engine._process(before, Target(lang="ko", source="test"), apply=True)
+
+    assert plex.searches == ["ru", "rus"]
     assert plex.downloads == ["/library/streams/99"]
     assert result.status == "downloaded+applied"
 
@@ -310,6 +340,26 @@ def test_plex_subtitle_not_indexed_is_not_marked_applied():
 
     assert plex.downloads == ["/library/streams/99"]
     assert result.status == "subs-missing"
+
+
+def test_plex_subtitle_forced_mislabel_is_trusted():
+    before = item()
+    del before["Media"][0]["Part"][0]["Stream"][3]
+    after = copy.deepcopy(before)
+    after["Media"][0]["Part"][0]["Stream"].append(
+        stream(9, 3, "rus", codec="srt", forced=True)
+    )
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["plex"]["user_tokens"] = []
+    cfg["subtitles"]["plex_fallback"] = True
+    plex = PlexSubtitleFallback(before, after)
+    engine = Engine(cfg, plex, resolver=None, os_client=FakeSubtitles(), state=FakeState())
+
+    result = engine._process(before, Target(lang="ko", source="test"), apply=True)
+
+    assert result.status == "downloaded+applied"
+    assert engine.plex.calls[-1]["subtitle"] == "9"
 
 
 def test_unknown_language_is_skipped():

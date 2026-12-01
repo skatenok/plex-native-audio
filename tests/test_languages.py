@@ -1,4 +1,11 @@
-from app.languages import canonical, country_language, language_matches, stream_language, language_name
+from app.languages import (
+    canonical,
+    country_language,
+    language_matches,
+    language_name,
+    stream_language,
+    to_iso3,
+)
 
 
 def test_canonical_handles_plex_and_tmdb_codes():
@@ -52,3 +59,11 @@ def test_language_matches():
 def test_language_name():
     assert language_name("ru") == "Russian"
     assert language_name("zzz") == "ZZZ"
+
+
+def test_to_iso3_matches_plex_codes():
+    assert to_iso3("ru") == "rus"
+    assert to_iso3("eng") == "eng"
+    assert to_iso3("zh") in {"chi", "zho"}
+    assert to_iso3("zz") is None
+    assert to_iso3(None) is None

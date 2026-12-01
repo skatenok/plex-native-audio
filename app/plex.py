@@ -58,7 +58,10 @@ class PlexClient:
         return response
 
     def get(self, path: str, params: dict | None = None) -> dict:
-        response = self._request("GET", path, params)
+        return self._json(self._request("GET", path, params), path)
+
+    @staticmethod
+    def _json(response: requests.Response, path: str) -> dict:
         if not response.content:
             return {}
         try:
@@ -178,18 +181,25 @@ class PlexClient:
             or as_list(container.get("Video"))
         )
 
-    def download_subtitle(self, rating_key: str | int, stream_key: str, **extra: Any) -> None:
-        """Ask Plex to download one result of the on-demand subtitle search."""
+    def download_subtitle(self, rating_key: str | int, stream_key: str, **extra: Any) -> dict:
+        """Ask Plex to download one result of the on-demand subtitle search.
+
+        Plex performs the download asynchronously. The response is usually an
+        empty MediaContainer, but it can contain an error, so return it to the
+        caller for diagnostics.
+        """
         params: dict[str, Any] = {"key": stream_key}
         for key in ("codec", "language", "hearingImpaired", "forced", "providerTitle"):
             value = extra.get(key)
-            if value not in (None, ""):
-                params[key] = value
-        self._request(
-            "PUT",
-            f"/library/metadata/{rating_key}/subtitles",
-            params,
-        )
+            if value in (None, ""):
+                continue
+            # requests would encode Python booleans as "True"/"False"; Plex
+            # expects the 1/0 form used by its own web client.
+            if isinstance(value, bool):
+                value = int(value)
+            params[key] = value
+        path = f"/library/metadata/{rating_key}/subtitles"
+        return self._json(self._request("PUT", path, params), path)
 
     # -- helpers --------------------------------------------------------
     @staticmethod

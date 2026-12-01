@@ -6,7 +6,7 @@ import logging
 import time
 from pathlib import Path
 
-from .languages import canonical, language_matches, stream_language
+from .languages import canonical, language_matches, stream_language, to_iso3
 from .metadata import Target
 from .opensubtitles import OpenSubtitlesClient, OpenSubtitlesError, OpenSubtitlesQuotaError, movie_hash
 from .planner import (
@@ -143,6 +143,12 @@ class SubtitleManager:
                 or ""
             ).strip() or None
 
+        title_hints = [query] if query else []
+        if is_episode:
+            episode_title = str(item.get("title") or "").strip()
+            if episode_title and episode_title not in title_hints:
+                title_hints.append(episode_title)
+
         try:
             log.info("Searching OpenSubtitles for %s", title)
             candidates = self.os_client.search(
@@ -155,6 +161,7 @@ class SubtitleManager:
                 episode=episode,
                 moviehash=digest,
                 query=query,
+                title_hints=title_hints,
             )
             log.info("OpenSubtitles returned %s candidate(s) for %s", len(candidates), title)
         except OpenSubtitlesError as exc:
@@ -338,33 +345,145 @@ class SubtitleManager:
         rating_key = str(item.get("ratingKey"))
         title = plan.title
         video_name = file_stem(plan.parts[0].file) if plan.parts and plan.parts[0].file else ""
-        release_terms = self.cfg["subtitles"].get("release_priority") or []
-        match_release = bool(self.cfg["subtitles"].get("match_release", True))
         log.info("Trying Plex on-demand subtitles for %s", title)
-        try:
-            results = self.plex.search_subtitles(rating_key, self.subtitle_language)
-        except PlexError as exc:
-            log.warning("Plex subtitle search failed for %s: %s", title, exc)
-            plan.notes.append(f"Plex subtitle search failed: {exc}")
+        usable: list[dict] = []
+        errors: list[str] = []
+        # Plex's own web client asks for ISO-639-2/B (rus) while the rest of
+        # the app uses ISO-639-1 (ru). Try both: some PMS builds only match one.
+        languages = self._plex_search_languages()
+        for language in languages:
+            try:
+                results = self.plex.search_subtitles(rating_key, language)
+            except PlexError as exc:
+                errors.append(str(exc))
+                log.warning("Plex subtitle search (%s) failed for %s: %s", language, title, exc)
+                continue
+            log.debug(
+                "Plex subtitle search for %s returned %s result(s) (language=%s)",
+                title,
+                len(results),
+                language,
+            )
+            usable = self._plex_usable_candidates(results, title, video_name)
+            if usable:
+                break
+
+        if not usable:
+            if errors and len(errors) == len(languages):
+                plan.notes.append(f"Plex subtitle search failed: {errors[-1]}")
+            else:
+                plan.notes.append("no suitable subtitles found in Plex")
             return item, plan, False
 
+        best = usable[0]
+        log.info(
+            "Downloading Plex subtitle for %s: %s (provider=%s)",
+            title,
+            best.get("displayTitle") or best.get("title") or best.get("language") or best.get("key"),
+            best.get("providerTitle") or "-",
+        )
+        subtitle_ids_before = self._subtitle_ids(item)
+        try:
+            response = self.plex.download_subtitle(
+                rating_key,
+                str(best["key"]),
+                codec=best.get("codec"),
+                language=best.get("languageCode") or best.get("language"),
+                hearingImpaired=best.get("hearingImpaired"),
+                forced=best.get("forced"),
+                providerTitle=best.get("providerTitle"),
+            )
+            if response:
+                log.debug("Plex subtitle download response for %s: %s", title, response)
+        except PlexError as exc:
+            log.warning("Plex subtitle download failed for %s: %s", title, exc)
+            plan.notes.append(f"Plex subtitle download failed: {exc}")
+            return item, plan, False
+
+        plan.notes.append("subtitle download requested via Plex")
+        timeout = int(self.cfg["subtitles"].get("plex_refresh_timeout", 90))
+        # Plex downloads on-demand subtitles asynchronously and updates the
+        # item by itself. Do not force a library refresh here: it can race
+        # with the download and leave the item without the new stream.
+        item, new_stream = self._wait_for_new_subtitle(
+            rating_key, subtitle_ids_before, timeout
+        )
+        if new_stream is None:
+            # Last resort after the full wait: refresh once and re-read.
+            try:
+                self.plex.refresh(rating_key)
+            except PlexError as exc:
+                log.debug("Refresh failed for %s: %s", title, exc)
+            item, new_stream = self._wait_for_new_subtitle(
+                rating_key, subtitle_ids_before, 0
+            )
+        if new_stream is None:
+            log.warning(
+                "Plex subtitle for %s was requested but not indexed within %ss; streams now: %s",
+                title,
+                timeout,
+                self._subtitle_stream_summary(item),
+            )
+            plan.notes.append("Plex subtitle not indexed yet")
+            return item, build_plan(item, plan.target, self.cfg, title), False
+
+        if to_bool(new_stream.get("forced")):
+            # The on-demand search result was non-forced; Plex sometimes
+            # mislabels the downloaded track. Trust the selected result.
+            new_stream["forced"] = 0
+
+        new_plan = build_plan(item, plan.target, self.cfg, title)
+        if new_plan.needs_subtitle:
+            log.warning(
+                "Plex subtitle for %s was downloaded but is not recognized as full",
+                title,
+            )
+            new_plan.notes.append("Plex subtitle not recognized as full")
+            return item, new_plan, False
+
+        self.state.mark_subtitle_attempt(rating_key, "ok")
+        new_plan.notes.append("subtitle downloaded via Plex")
+        return item, new_plan, True
+
+    # -- shared helpers -------------------------------------------------
+    def _plex_search_languages(self) -> list[str]:
+        candidates = [self.subtitle_language, to_iso3(self.subtitle_language)]
+        return [code for index, code in enumerate(candidates) if code and code not in candidates[:index]]
+
+    def _plex_usable_candidates(
+        self,
+        results: list[dict],
+        title: str,
+        video_name: str,
+    ) -> list[dict]:
+        release_terms = self.cfg["subtitles"].get("release_priority") or []
+        match_release = bool(self.cfg["subtitles"].get("match_release", True))
         usable: list[dict] = []
         for stream in results:
-            if not stream.get("key") or is_forced_subtitle(stream):
+            if not stream.get("key"):
+                log.debug("Skipping Plex subtitle candidate for %s: no key", title)
+                continue
+            if is_forced_subtitle(stream):
+                log.debug(
+                    "Skipping Plex subtitle candidate for %s: forced (%r)",
+                    title,
+                    stream.get("displayTitle") or stream.get("title"),
+                )
                 continue
             language = stream_language(stream)
             if language and not language_matches(language, self.subtitle_language):
+                log.debug(
+                    "Skipping Plex subtitle candidate for %s: language %r",
+                    title,
+                    language,
+                )
                 continue
             usable.append(stream)
 
-        if not usable:
-            plan.notes.append("no suitable subtitles found in Plex")
-            return item, plan, False
-
-        usable.sort(
-            key=lambda stream: (
-                int(is_text_subtitle(stream)),
-                int(not is_hearing_impaired(stream)),
+        # Keep Plex's own relevance order for ties. Explicit release terms and
+        # text/non-SDH preferences only reorder when they actually differ.
+        def plex_sort_key(stream: dict) -> tuple:
+            return (
                 release_match_score(
                     video_name,
                     " ".join(
@@ -380,54 +499,87 @@ class SubtitleManager:
                     release_terms,
                     match_release,
                 ),
+                int(is_text_subtitle(stream)),
+                int(not is_hearing_impaired(stream)),
                 to_int(stream.get("score")),
-            ),
-            reverse=True,
-        )
-        best = usable[0]
-        log.info(
-            "Downloading Plex subtitle for %s: %s",
-            title,
-            best.get("displayTitle") or best.get("title") or best.get("language") or best.get("key"),
-        )
-        try:
-            self.plex.download_subtitle(
-                rating_key,
-                str(best["key"]),
-                codec=best.get("codec"),
-                language=best.get("languageCode") or best.get("language"),
-                hearingImpaired=best.get("hearingImpaired"),
-                forced=best.get("forced"),
-                providerTitle=best.get("providerTitle"),
             )
-        except PlexError as exc:
-            log.warning("Plex subtitle download failed for %s: %s", title, exc)
-            plan.notes.append(f"Plex subtitle download failed: {exc}")
-            return item, plan, False
 
-        plan.notes.append("subtitle download requested via Plex")
-        try:
-            self.plex.refresh(rating_key)
-        except PlexError as exc:
-            log.debug("Refresh failed for %s: %s", title, exc)
-
-        timeout = int(self.cfg["subtitles"].get("plex_refresh_timeout", 90))
-        item = self._wait_for_subtitles(rating_key, timeout)
-        new_plan = build_plan(item, plan.target, self.cfg, title)
-        if new_plan.needs_subtitle:
-            log.warning(
-                "Plex subtitle for %s was requested but not indexed within %ss",
+        usable.sort(key=plex_sort_key, reverse=True)
+        for stream in usable[:20]:
+            log.debug(
+                "Plex subtitle candidate for %s: key=%r title=%r displayTitle=%r "
+                "provider=%r release=%r language=%r codec=%r forced=%r hi=%r score=%r",
                 title,
-                timeout,
+                stream.get("key"),
+                stream.get("title"),
+                stream.get("displayTitle"),
+                stream.get("providerTitle"),
+                stream.get("release"),
+                stream.get("languageCode") or stream.get("language"),
+                stream.get("codec"),
+                stream.get("forced"),
+                stream.get("hearingImpaired"),
+                stream.get("score"),
             )
-            new_plan.notes.append("Plex subtitle not indexed yet")
-            return item, new_plan, False
+        return usable
 
-        self.state.mark_subtitle_attempt(rating_key, "ok")
-        new_plan.notes.append("subtitle downloaded via Plex")
-        return item, new_plan, True
+    @staticmethod
+    def _subtitle_stream_summary(item: dict) -> list[dict]:
+        summary: list[dict] = []
+        for media in as_list(item.get("Media")):
+            for part in as_list(media.get("Part")):
+                for stream in as_list(part.get("Stream")):
+                    if to_int(stream.get("streamType")) != 3:
+                        continue
+                    summary.append(
+                        {
+                            "id": stream.get("id"),
+                            "language": stream.get("languageCode") or stream.get("language"),
+                            "title": stream.get("title") or stream.get("displayTitle"),
+                            "forced": stream.get("forced"),
+                        }
+                    )
+        return summary
 
-    # -- shared helpers -------------------------------------------------
+    @staticmethod
+    def _subtitle_ids(item: dict) -> set[str]:
+        ids: set[str] = set()
+        for media in as_list(item.get("Media")):
+            for part in as_list(media.get("Part")):
+                for stream in as_list(part.get("Stream")):
+                    if to_int(stream.get("streamType")) == 3:
+                        ids.add(str(stream.get("id")))
+        return ids
+
+    def _wait_for_new_subtitle(
+        self,
+        rating_key: str,
+        before_ids: set[str],
+        timeout: int,
+    ) -> tuple[dict, dict | None]:
+        deadline = time.monotonic() + max(0, timeout)
+        item = self.plex.item(rating_key)
+        while True:
+            for media in as_list(item.get("Media")):
+                for part in as_list(media.get("Part")):
+                    for stream in as_list(part.get("Stream")):
+                        if (
+                            to_int(stream.get("streamType")) != 3
+                            or str(stream.get("id")) in before_ids
+                        ):
+                            continue
+                        language = stream_language(stream)
+                        if language and not language_matches(language, self.subtitle_language):
+                            continue
+                        return item, stream
+            if time.monotonic() >= deadline:
+                return item, None
+            time.sleep(2)
+            try:
+                item = self.plex.item(rating_key)
+            except PlexError:
+                return item, None
+
     def _wait_for_subtitles(self, rating_key: str, timeout: int) -> dict:
         deadline = time.monotonic() + max(0, timeout)
         item = self.plex.item(rating_key)

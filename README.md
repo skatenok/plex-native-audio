@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.28`
+- 📦 Теги: `latest`, `0.3.29`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -393,9 +393,18 @@ language:
 - если OpenSubtitles не дал результата или скачивание не удалось, используется
   встроенный поиск Plex — тот же, что в ручном меню (нужен Plex Pass);
   отключается через `subtitles.plex_fallback: false`;
-- Plex скачивает субтитры асинхронно: приложение ждёт появления дорожки до
-  `subtitles.plex_refresh_timeout` секунд. Если она не появилась, тайтл
-  остаётся в списке «ожидают индексации» и не считается применённым;
+- поиск Plex выполняется с двухбуквенным (`ru`) и трёхбуквенным (`rus`) кодом
+  языка: веб-клиент Plex использует ISO-639-2/B, а разные версии PMS принимают
+  разные варианты;
+- Plex скачивает субтитры асинхронно: приложение опрашивает тайтл до
+  `subtitles.plex_refresh_timeout` секунд **без принудительного refresh** (он
+  может прервать загрузку), а refresh делает только один раз в самом конце,
+  если дорожка так и не появилась. Если её нет и после этого, тайтл остаётся в
+  списке «ожидают индексации» и не считается применённым;
+- каждый кандидат Plex и OpenSubtitles пишется в `DEBUG`-лог (название, релиз,
+  провайдер, язык, forced, score); результаты, явно относящиеся к другому
+  фильму/сериалу (по IMDb/TMDB id или по названию при поиске без id),
+  отбрасываются;
 - при исчерпании суточной квоты OpenSubtitles (`HTTP 406`,
   `remaining: -1`) приложение переключается на Plex **до конца текущего
   сканирования**, не тратя запросы на каждый следующий тайтл; следующий скан
@@ -592,6 +601,122 @@ docker compose run --rm plex-native-audio proxy-test
 docker compose run --rm plex-native-audio report
 ```
 
+**Plex нашёл субтитр вручную, а приложение пишет «not indexed yet».** Включите
+подробный лог (`LOG_LEVEL=DEBUG`), повторите применение и посмотрите строки
+`Plex subtitle candidate` / `Plex subtitle download response`. Проверьте, что:
+
+- у сервера активен Plex Pass (без него on-demand поиск и скачивание не работают);
+- в Plex не исчерпан лимит загрузок субтитров для аккаунта;
+- `SUBTITLE_PLEX_REFRESH_TIMEOUT` не слишком мал (по умолчанию 90 секунд);
+- Plex Media Server видит интернет и его собственный лог не содержит
+  `Failed to download subtitle`.
+
+Если Plex скачал дорожку, но она не появилась в списке, подождите минуту и
+запустите скан ещё раз — приложение увидит её при следующем проходе.
+
+---
+
+## Совместная работа с Bazarr
+
+Bazarr — отдельный сервис для автоматического скачивания субтитров. Он не
+является плагином Plex и **не работает без Sonarr/Radarr**: они дают ему список
+фильмов и сериалов и пути к файлам.
+
+Связка получается такой:
+
+- **Sonarr/Radarr** управляют библиотекой и знают пути к файлам;
+- **Bazarr** ищет и скачивает субтитры, кладёт `.ru.srt` рядом с видео;
+- **Plex Native Audio** выбирает дорожки и субтитры в Plex;
+- **Plex** подхватывает sidecar-файлы после сканирования/refresh.
+
+### Что понадобится
+
+- Docker и Docker Compose;
+- уже работающие **Sonarr** (сериалы) и/или **Radarr** (фильмы);
+- **Bazarr**;
+- аккаунт **OpenSubtitles.com** и API key;
+- одинаковые пути к медиа во всех контейнерах (например, `/media`);
+- опционально Plex Pass — для webhook-уведомлений Plex в Bazarr.
+
+### Пример docker-compose для Bazarr
+
+```yaml
+services:
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: bazarr
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: Europe/Moscow
+    volumes:
+      - ./bazarr/config:/config
+      - /mnt/media:/media
+    ports:
+      - "6767:6767"
+    restart: unless-stopped
+```
+
+Sonarr/Radarr подключаются по HTTP: если они в той же compose-сети — по именам
+контейнеров, если отдельно — по LAN-IP.
+
+### Настройка Bazarr
+
+1. **Settings → Sonarr / Radarr**
+   - URL и API key каждого сервиса;
+   - Path Mappings, если Bazarr видит файлы по другому пути, чем Sonarr/Radarr.
+2. **Settings → Languages**
+   - добавить `Russian`;
+   - создать профиль `Russian`: тип **Normal**, при необходимости отдельно
+     добавить **Forced**;
+   - Cutoff — `Russian`, чтобы не качать лишние языки.
+3. **Settings → Providers**
+   - включить **OpenSubtitles.com**;
+   - указать API key, username и password;
+   - при желании включить дополнительные провайдеры.
+4. **Settings → Subtitles**
+   - выбрать профиль `Russian` по умолчанию для сериалов и фильмов;
+   - формат хранения — рядом с видео (sidecar);
+   - UTF-8, предпочтение non-HI, если SDH не нужны.
+5. **Settings → Plex** (опционально)
+   - включить Use Plex;
+   - подключить сервер через OAuth;
+   - выбрать библиотеки фильмов и сериалов;
+   - включить refresh после скачивания субтитров (webhooks требуют Plex Pass).
+6. Нажать **Scan** для сериалов/фильмов и дождаться загрузки.
+
+### Что изменить в Plex Native Audio
+
+Чтобы два сервиса не качали субтитры одновременно, оставьте загрузку за
+Bazarr, а этому приложению — только выбор дорожек:
+
+```env
+SUBTITLE_DOWNLOAD=false
+SUBTITLE_PLEX_FALLBACK=false
+```
+
+Тогда:
+
+- Bazarr скачивает `.ru.srt`;
+- Plex подхватывает файл;
+- Plex Native Audio при следующем скане видит русскую дорожку и выбирает её;
+- `trust_unknown: true` помогает, если Plex пометил внешний файл как Unknown.
+
+Если оставить `SUBTITLE_DOWNLOAD=true`, приложение тоже будет пытаться скачать
+субтитры через OpenSubtitles/Plex — возможны дубли и конкуренция за квоту.
+
+### Важные нюансы
+
+- Bazarr и Sonarr/Radarr должны видеть **одни и те же файлы**, иначе он не
+  сможет положить субтитр рядом с видео.
+- Если Bazarr пишет `.ru.srt`, Plex обычно определяет язык как `ru`.
+- Для Plex webhook-обновлений нужен Plex Pass; обычный refresh работает и без.
+- У OpenSubtitles своя суточная квота; для Bazarr можно указать отдельный
+  аккаунт.
+- Не включайте одновременно `Forced` и `Normal` в одном профиле без
+  необходимости: приложение целенаправленно выбирает Full, а forced оставляет
+  как резерв.
+
 ---
 
 ## Команды
@@ -631,7 +756,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             133 теста
+tests/             141 тест
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml

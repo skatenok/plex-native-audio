@@ -43,6 +43,16 @@ class Candidate:
     score: float
     season: int | None = None
     episode: int | None = None
+    # Feature metadata returned by OpenSubtitles. Used to reject a subtitle
+    # that belongs to a completely different movie/show.
+    feature_type: str = ""
+    feature_title: str = ""
+    feature_movie_name: str = ""
+    feature_year: int | None = None
+    imdb_id: str | None = None
+    tmdb_id: str | None = None
+    parent_imdb_id: str | None = None
+    parent_tmdb_id: str | None = None
 
 
 def movie_hash(path: str | Path, chunk_size: int = 65536) -> str:
@@ -111,45 +121,84 @@ class OpenSubtitlesClient:
         episode: int | None = None,
         moviehash: str | None = None,
         query: str | None = None,
+        title_hints: list[str] | None = None,
     ) -> list[Candidate]:
         if not self.available:
             return []
 
         params: dict[str, Any] = {"languages": language}
         is_episode = season is not None and episode is not None
+        expected_imdb = _imdb_key(imdb_id) if not is_episode else None
+        expected_tmdb = _tmdb_key(tmdb_id) if not is_episode else None
+        expected_parent_imdb = _imdb_key(parent_imdb_id) if is_episode else None
+        expected_parent_tmdb = _tmdb_key(parent_tmdb_id) if is_episode else None
+        authoritative = bool(
+            expected_parent_imdb or expected_parent_tmdb
+            if is_episode
+            else expected_imdb or expected_tmdb
+        )
 
         if is_episode:
             params["type"] = "episode"
-            parent_imdb = _digits(parent_imdb_id)
-            parent_tmdb = _digits(parent_tmdb_id)
-            if parent_imdb:
-                params["parent_imdb_id"] = parent_imdb
-            elif parent_tmdb:
-                params["parent_tmdb_id"] = parent_tmdb
+            if expected_parent_imdb:
+                params["parent_imdb_id"] = expected_parent_imdb
+            elif expected_parent_tmdb:
+                params["parent_tmdb_id"] = expected_parent_tmdb
             elif query:
                 params["query"] = query
             params["season_number"] = int(season)
             params["episode_number"] = int(episode)
         else:
             params["type"] = "movie"
-            imdb = _digits(imdb_id)
-            tmdb = _digits(tmdb_id)
-            if imdb:
-                params["imdb_id"] = imdb
-            elif tmdb:
-                params["tmdb_id"] = tmdb
+            if expected_imdb:
+                params["imdb_id"] = expected_imdb
+            elif expected_tmdb:
+                params["tmdb_id"] = expected_tmdb
             elif query:
                 params["query"] = query
         if moviehash:
             params["moviehash"] = moviehash
 
-        def fetch(query_params: dict) -> list[Candidate]:
-            return self._parse(self._get("/subtitles", query_params))
+        def fetch(query_params: dict, title_fallback: bool) -> list[Candidate]:
+            parsed = self._parse(self._get("/subtitles", query_params))
+            usable = [
+                candidate
+                for candidate in parsed
+                if _feature_matches(
+                    candidate,
+                    is_episode=is_episode,
+                    imdb_id=expected_imdb,
+                    tmdb_id=expected_tmdb,
+                    parent_imdb_id=expected_parent_imdb,
+                    parent_tmdb_id=expected_parent_tmdb,
+                )
+            ]
+            if len(usable) != len(parsed):
+                log.debug(
+                    "OpenSubtitles: rejected %s candidate(s) for another feature",
+                    len(parsed) - len(usable),
+                )
+            if title_fallback and query and title_hints and usable:
+                related = [
+                    candidate
+                    for candidate in usable
+                    if _candidate_title_matches(candidate, title_hints)
+                ]
+                if len(related) != len(usable):
+                    log.debug(
+                        "OpenSubtitles: rejected %s result(s) unrelated to %r",
+                        len(usable) - len(related),
+                        query,
+                    )
+                usable = related
+            return usable
 
-        candidates = fetch(params)
+        # Searching by a plain title is fuzzy; apply the title guard there.
+        title_search = not authoritative
+        candidates = fetch(params, title_search)
         if not candidates and moviehash:
             params.pop("moviehash", None)
-            candidates = fetch(params)
+            candidates = fetch(params, title_search)
 
         # Anime and localized titles often have no matching IMDb/TMDB id in
         # Plex. Fall back to the title, like Plex's manual subtitle search.
@@ -164,12 +213,12 @@ class OpenSubtitlesClient:
                 fallback["episode_number"] = int(episode)
             if fallback != params:
                 log.debug("OpenSubtitles fallback by title: %s", query)
-                candidates = fetch(fallback)
+                candidates = fetch(fallback, title_fallback=True)
             if not candidates and is_episode:
                 fallback.pop("season_number", None)
                 fallback.pop("episode_number", None)
                 if fallback != params:
-                    candidates = fetch(fallback)
+                    candidates = fetch(fallback, title_fallback=True)
 
         if is_episode and candidates:
             # When a title fallback is used, OpenSubtitles may return other
@@ -374,6 +423,14 @@ class OpenSubtitlesClient:
             feature = attributes.get("feature_details") or {}
             season = feature.get("season_number")
             episode = feature.get("episode_number")
+            feature_type = str(feature.get("feature_type") or "").strip().lower()
+            feature_title = str(feature.get("title") or "").strip()
+            feature_movie_name = str(feature.get("movie_name") or "").strip()
+            feature_year = _optional_int(feature.get("year"))
+            feature_imdb = _imdb_key(feature.get("imdb_id"))
+            feature_tmdb = _tmdb_key(feature.get("tmdb_id"))
+            feature_parent_imdb = _imdb_key(feature.get("parent_imdb_id"))
+            feature_parent_tmdb = _tmdb_key(feature.get("parent_tmdb_id"))
 
             score = 0.0
             if hash_match:
@@ -400,6 +457,14 @@ class OpenSubtitlesClient:
                     score=score,
                     season=_optional_int(season),
                     episode=_optional_int(episode),
+                    feature_type=feature_type,
+                    feature_title=feature_title,
+                    feature_movie_name=feature_movie_name,
+                    feature_year=feature_year,
+                    imdb_id=feature_imdb,
+                    tmdb_id=feature_tmdb,
+                    parent_imdb_id=feature_parent_imdb,
+                    parent_tmdb_id=feature_parent_tmdb,
                 )
             )
         return candidates
@@ -418,3 +483,96 @@ def _digits(value: str | None) -> str | None:
     text = str(value).strip()
     text = re.sub(r"^tt", "", text, flags=re.IGNORECASE)
     return text if text.isdigit() else None
+
+
+def _imdb_key(value: Any) -> str | None:
+    """Normalise an IMDb id (IMDb/OpenSubtitles omit leading zeroes)."""
+    raw = _digits(str(value)) if value not in (None, "") else None
+    if not raw:
+        return None
+    return raw.lstrip("0") or None
+
+
+def _tmdb_key(value: Any) -> str | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, dict):
+        value = value.get("id") or value.get("tmdb_id")
+    return _digits(str(value)) if value not in (None, "") else None
+
+
+_TITLE_STOPWORDS = {
+    "the", "a", "an", "of", "in", "and", "or", "to", "at", "on", "for", "with",
+    "from", "by", "part", "season", "episode", "series", "movie", "film",
+    "full", "rus", "russian", "eng", "english", "hd", "web", "webrip",
+    "webdl", "dl", "bluray", "brrip", "bdrip", "dvdrip", "proper", "repack",
+    "extended", "uncut", "remastered", "x264", "x265", "h264", "h265",
+    "hevc", "aac", "ac3", "eac3", "dts", "truehd", "atmos", "sdr", "hdr",
+}
+
+
+def _title_tokens(value: str) -> set[str]:
+    text = re.sub(r"[^0-9a-z\u0400-\u04ff]+", " ", str(value).casefold())
+    return {
+        token
+        for token in text.split()
+        if len(token) >= 2 and not token.isdigit() and token not in _TITLE_STOPWORDS
+    }
+
+
+def _has_latin(value: str) -> bool:
+    return bool(re.search(r"[a-z]", str(value).casefold()))
+
+
+def _candidate_title_matches(candidate: Candidate, hints: list[str]) -> bool:
+    """Reject a fuzzy result that clearly belongs to another title.
+
+    Only applied to title-based searches. When no usable title metadata is
+    returned, the candidate is kept to avoid dropping valid subtitles.
+    """
+    latin_hints = [hint for hint in hints if _has_latin(hint)]
+    if not latin_hints:
+        return True
+    expected: set[str] = set()
+    for hint in latin_hints:
+        expected |= _title_tokens(hint)
+    if not expected:
+        return True
+    titles = [
+        title
+        for title in (candidate.feature_movie_name, candidate.feature_title)
+        if title and _has_latin(title)
+    ]
+    if not titles:
+        return True
+    return any(_title_tokens(title) & expected for title in titles)
+
+
+def _feature_matches(
+    candidate: Candidate,
+    *,
+    is_episode: bool,
+    imdb_id: str | None,
+    tmdb_id: str | None,
+    parent_imdb_id: str | None,
+    parent_tmdb_id: str | None,
+) -> bool:
+    """Reject candidates whose explicit feature metadata points elsewhere."""
+    feature_type = candidate.feature_type
+    if is_episode and feature_type in {"movie", "tvshow"}:
+        return False
+    if not is_episode and feature_type in {"episode", "tvshow"}:
+        return False
+    if is_episode:
+        if parent_imdb_id and candidate.parent_imdb_id:
+            if candidate.parent_imdb_id != parent_imdb_id:
+                return False
+        if parent_tmdb_id and candidate.parent_tmdb_id:
+            if candidate.parent_tmdb_id != parent_tmdb_id:
+                return False
+    else:
+        if imdb_id and candidate.imdb_id and candidate.imdb_id != imdb_id:
+            return False
+        if tmdb_id and candidate.tmdb_id and candidate.tmdb_id != tmdb_id:
+            return False
+    return True
