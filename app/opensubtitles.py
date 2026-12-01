@@ -26,6 +26,10 @@ class OpenSubtitlesError(RuntimeError):
     pass
 
 
+class OpenSubtitlesQuotaError(OpenSubtitlesError):
+    """The account's 24h download quota is exhausted."""
+
+
 @dataclass
 class Candidate:
     file_id: int
@@ -316,6 +320,15 @@ class OpenSubtitlesClient:
                 # OpenSubtitles uses 406 for "no results" on search, but for
                 # /download it means quota/other error and must be shown.
                 return {}
+            if response.status_code == 406 and path == "/download":
+                body = redact(response.text[:500])
+                if re.search(r'"?remaining"?\s*:\s*-1', body) or any(
+                    marker in body.lower()
+                    for marker in ("quota", "allowed", "24h", "limit")
+                ):
+                    raise OpenSubtitlesQuotaError(
+                        f"OpenSubtitles download quota exceeded: {body}"
+                    )
             if not response.ok:
                 raise OpenSubtitlesError(
                     f"OpenSubtitles request failed: HTTP {response.status_code} for {path}:"

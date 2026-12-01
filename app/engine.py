@@ -11,7 +11,12 @@ from pathlib import Path
 
 from .languages import canonical, language_matches, stream_language
 from .metadata import Target, TargetResolver, plex_title
-from .opensubtitles import OpenSubtitlesClient, OpenSubtitlesError, movie_hash
+from .opensubtitles import (
+    OpenSubtitlesClient,
+    OpenSubtitlesError,
+    OpenSubtitlesQuotaError,
+    movie_hash,
+)
 from .planner import (
     ItemPlan,
     PartPlan,
@@ -113,6 +118,7 @@ class Engine:
         self.fetch_details = cfg["scan"]["fetch_details"]
         self._settings_hash = settings_fingerprint(cfg)
         self.last_scan_skipped = 0
+        self._os_quota_exhausted = False
 
     def refresh_settings(self) -> None:
         """Re-read values that are cached from cfg (called by the web UI)."""
@@ -136,10 +142,10 @@ class Engine:
         cutoff = time.time() - recent_days * 86400 if recent_days > 0 else 0
 
         self._settings_hash = settings_fingerprint(self.cfg)
+        self._os_quota_exhausted = False
         results: list[ItemResult] = []
         processed = 0
         skipped = 0
-
         include = [name.casefold() for name in self.cfg["libraries"]["include"]]
         exclude = [name.casefold() for name in self.cfg["libraries"]["exclude"]]
 
@@ -367,6 +373,15 @@ class Engine:
             plan.notes.append("subtitle download skipped (retry cooldown)")
             return item, plan, False
 
+        if self._os_quota_exhausted:
+            return self._subtitle_failure(
+                item,
+                plan,
+                target,
+                "OpenSubtitles quota exhausted for this scan; using Plex",
+                "quota-exceeded",
+            )
+
         if not self.os_client.available:
             return self._subtitle_failure(
                 item,
@@ -454,6 +469,19 @@ class Engine:
         log.info("Downloading subtitles for %s: %s (score %.0f)", title, best.release, best.score)
         try:
             data, _filename = self.os_client.download(best.file_id)
+        except OpenSubtitlesQuotaError as exc:
+            self._os_quota_exhausted = True
+            log.warning(
+                "OpenSubtitles quota exhausted; using Plex subtitles for the rest of this scan: %s",
+                exc,
+            )
+            return self._subtitle_failure(
+                item,
+                plan,
+                target,
+                f"subtitle download quota exceeded: {exc}",
+                "quota-exceeded",
+            )
         except OpenSubtitlesError as exc:
             return self._subtitle_failure(
                 item,

@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.21`
+- 📦 Теги: `latest`, `0.3.22`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -389,6 +389,10 @@ language:
 - если OpenSubtitles не дал результата или скачивание не удалось, используется
   встроенный поиск Plex — тот же, что в ручном меню (нужен Plex Pass);
   отключается через `subtitles.plex_fallback: false`;
+- при исчерпании суточной квоты OpenSubtitles (`HTTP 406`,
+  `remaining: -1`) приложение переключается на Plex **до конца текущего
+  сканирования**, не тратя запросы на каждый следующий тайтл; следующий скан
+  снова пробует OpenSubtitles;
 - ошибки поиска/скачивания пишутся в лог с названием тайтла и причиной
   (`WARNING`), а при ручном применении — в блок «Ошибки применения»;
 - поиск идёт по IMDb/TMDB id сериала + сезон/серия, затем по moviehash,
@@ -600,7 +604,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             124 теста
+tests/             126 тестов
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml
@@ -667,6 +671,7 @@ README.md
 - Plex token: <https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/>
 - TMDB API: <https://www.themoviedb.org/settings/api>
 - OpenSubtitles: <https://www.opensubtitles.com>
+
 
 
 

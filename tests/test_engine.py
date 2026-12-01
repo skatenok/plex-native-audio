@@ -226,6 +226,32 @@ def test_plex_subtitle_fallback_when_opensubtitles_unavailable():
     assert result.status == "downloaded+applied"
 
 
+def test_quota_flag_skips_opensubtitles_for_rest_of_scan():
+    before = item()
+    del before["Media"][0]["Part"][0]["Stream"][3]
+    after = copy.deepcopy(before)
+    after["Media"][0]["Part"][0]["Stream"].append(stream(9, 3, "rus", codec="srt"))
+
+    class NeverSearch(FakeSubtitles):
+        available = True
+        can_download = True
+
+        def search(self, **kwargs):
+            raise AssertionError("OpenSubtitles must be skipped after quota error")
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["plex"]["user_tokens"] = []
+    cfg["subtitles"]["plex_fallback"] = True
+    plex = PlexSubtitleFallback(before, after)
+    engine = Engine(cfg, plex, resolver=None, os_client=NeverSearch(), state=FakeState())
+    engine._os_quota_exhausted = True
+
+    result = engine._process(before, Target(lang="ko", source="test"), apply=True)
+
+    assert plex.downloads == ["/library/streams/99"]
+    assert result.status == "downloaded+applied"
+
+
 def test_unknown_language_is_skipped():
     engine = make_engine()
     result = engine._process(item(), Target(lang=None, source="unknown"), apply=True)

@@ -1,4 +1,8 @@
-from app.opensubtitles import OpenSubtitlesClient, movie_hash
+from app.opensubtitles import (
+    OpenSubtitlesClient,
+    OpenSubtitlesQuotaError,
+    movie_hash,
+)
 
 
 def episode_payload(season=1, episode=1):
@@ -115,6 +119,31 @@ def test_parse_prefers_hash_match_and_non_forced():
     assert candidates[0].file_id == 2
     assert candidates[0].hash_match is True
     assert candidates[-1].file_id == 3
+
+
+def test_quota_error_is_detected():
+    class Response:
+        status_code = 406
+        ok = False
+        headers = {}
+        text = (
+            '{"requests":51,"remaining":-1,"message":'
+            '"You have downloaded your allowed 50 subtitles for 24h."}'
+        )
+
+    class Session:
+        def request(self, *args, **kwargs):
+            return Response()
+
+    client = OpenSubtitlesClient("api-key")
+    client._session = Session()
+
+    try:
+        client._request("POST", "/download", json_body={"file_id": 1}, auth=False)
+    except OpenSubtitlesQuotaError as exc:
+        assert "quota" in str(exc).lower()
+    else:
+        raise AssertionError("expected OpenSubtitlesQuotaError")
 
 
 def test_parse_skips_entries_without_files():
