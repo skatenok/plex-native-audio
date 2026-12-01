@@ -102,6 +102,11 @@ def test_webui_flow(tmp_path):
         assert response.status == 200
         assert "Изменения" in html
 
+        with urllib.request.urlopen(base_url + "/favicon.svg", timeout=3) as response:
+            favicon = response.read().decode("utf-8")
+            assert response.headers["Content-Type"].startswith("image/svg+xml")
+        assert "<svg" in favicon
+
         status, state = request(base_url + "/api/state")
         assert status == 200
         assert state["settings"]["auto_apply"] is False

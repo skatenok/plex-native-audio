@@ -21,6 +21,14 @@ from .state import State
 log = logging.getLogger(__name__)
 
 INDEX_FILE = Path(__file__).with_name("static") / "index.html"
+STATIC_FILES = {
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/favicon-16.png": ("favicon-16.png", "image/png"),
+    "/favicon-32.png": ("favicon-32.png", "image/png"),
+    "/favicon-512.png": ("favicon-512.png", "image/png"),
+    "/favicon.ico": ("favicon.ico", "image/x-icon"),
+    "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+}
 
 
 def _unique(values: list) -> list[str]:
@@ -358,6 +366,21 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"ok")
             return
         if not self._require_auth():
+            return
+        if path in STATIC_FILES:
+            filename, content_type = STATIC_FILES[path]
+            try:
+                body = (INDEX_FILE.parent / filename).read_bytes()
+            except OSError:
+                self._json(404, {"error": "not found"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         if path in {"/", "/index.html"}:
             try:
