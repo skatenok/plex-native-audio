@@ -77,6 +77,12 @@ DEFAULTS: dict[str, Any] = {
         # Plex sometimes marks a full external SRT as "forced"; keep an
         # already selected forced track instead of downloading a duplicate.
         "keep_selected_forced": True,
+        # Order in which subtitle sources are tried.
+        "provider_priority": ["opensubtitles", "plex"],
+        # Explicit release/provider priority (e.g. Crunchyroll, SubsPlease).
+        "release_priority": [],
+        # Also compare the candidate release with the video filename.
+        "match_release": True,
         # Use Plex's own on-demand subtitle search (same as the manual search
         # in the player) when OpenSubtitles has no result or fails.
         "plex_fallback": True,
@@ -206,6 +212,9 @@ ENV_OVERRIDES: dict[str, tuple[str, Any]] = {
     "SUBTITLE_DOWNLOAD": ("subtitles.download", _as_bool),
     "SUBTITLE_TRUST_UNKNOWN": ("subtitles.trust_unknown", _as_bool),
     "SUBTITLE_KEEP_SELECTED_FORCED": ("subtitles.keep_selected_forced", _as_bool),
+    "SUBTITLE_PROVIDER_PRIORITY": ("subtitles.provider_priority", _as_csv),
+    "SUBTITLE_RELEASE_PRIORITY": ("subtitles.release_priority", _as_csv),
+    "SUBTITLE_MATCH_RELEASE": ("subtitles.match_release", _as_bool),
     "SUBTITLE_PLEX_FALLBACK": ("subtitles.plex_fallback", _as_bool),
     "SUBTITLE_COOLDOWN_DAYS": ("subtitles.cooldown_days", int),
     "SUBTITLE_UPLOAD_MODE": ("subtitles.upload_mode", str),
@@ -368,6 +377,14 @@ def validate_config(cfg: dict) -> list[str]:
             problems.append("ERROR: subtitles.cooldown_days must be 0 or greater")
     except (TypeError, ValueError):
         problems.append("ERROR: subtitles.cooldown_days must be an integer")
+
+    providers = subs.get("provider_priority") or ["opensubtitles", "plex"]
+    if not isinstance(providers, list) or any(
+        str(provider).lower() not in {"opensubtitles", "plex"} for provider in providers
+    ):
+        problems.append("ERROR: subtitles.provider_priority must contain opensubtitles/plex")
+    if not isinstance(subs.get("release_priority"), list):
+        problems.append("ERROR: subtitles.release_priority must be a list")
 
     webui = cfg.get("webui") or {}
     if not (1 <= int(webui.get("port") or 8099) <= 65535):

@@ -274,6 +274,20 @@
         <input type="number" id="subtitleCooldown" min="0" max="3650">
         <span class="hint">0 — искать при каждом скане без ограничения.</span>
       </label>
+      <label>Источник субтитров
+        <select id="subtitleProviderPriority">
+          <option value="opensubtitles,plex">Сначала OpenSubtitles, затем Plex</option>
+          <option value="plex,opensubtitles">Сначала Plex, затем OpenSubtitles</option>
+        </select>
+      </label>
+      <label>Приоритет релиза/провайдера
+        <input type="text" id="releasePriority" placeholder="Crunchyroll, SubsPlease, WEB-DL">
+        <span class="hint">Через запятую. Совпадения в названии/релизе получают приоритет.</span>
+      </label>
+      <label class="switch-row">
+        <input type="checkbox" id="matchRelease">
+        <span>Сопоставлять релиз с именем файла</span>
+      </label>
       <label>Метки-исключения
         <input type="text" id="ignoreLabels" placeholder="PNA_IGNORE, SKIP_ME">
         <span class="hint">Через запятую. Тайтлы и сериалы с любой из этих меток пропускаются.</span>
@@ -404,6 +418,9 @@ function fillForm(settings) {
   el("trustUnknownSubtitles").checked = !!settings.trust_unknown_subtitles;
   el("keepSelectedForced").checked = !!settings.keep_selected_forced;
   el("plexSubtitleFallback").checked = !!settings.plex_subtitle_fallback;
+  el("subtitleProviderPriority").value = (settings.subtitle_provider_priority || ["opensubtitles", "plex"]).join(",");
+  el("releasePriority").value = (settings.release_priority || []).join(", ");
+  el("matchRelease").checked = !!settings.match_release;
   el("subtitleCooldown").value = settings.subtitle_cooldown_days;
   el("ignoreLabels").value = (settings.ignore_labels || []).join(", ");
   el("codecPriority").value = (settings.codec_priority || []).join(", ");
@@ -866,6 +883,9 @@ async function saveSettings() {
     trust_unknown_subtitles: el("trustUnknownSubtitles").checked,
     keep_selected_forced: el("keepSelectedForced").checked,
     plex_subtitle_fallback: el("plexSubtitleFallback").checked,
+    subtitle_provider_priority: el("subtitleProviderPriority").value.split(","),
+    release_priority: el("releasePriority").value.split(",").map((item) => item.trim()).filter(Boolean),
+    match_release: el("matchRelease").checked,
     subtitle_cooldown_days: Number(el("subtitleCooldown").value),
     ignore_labels: el("ignoreLabels").value.split(",").map((item) => item.trim()).filter(Boolean),
     priority: priority,
@@ -941,6 +961,9 @@ document.addEventListener("DOMContentLoaded", () => {
   el("trustUnknownSubtitles").addEventListener("change", markDirty);
   el("keepSelectedForced").addEventListener("change", markDirty);
   el("plexSubtitleFallback").addEventListener("change", markDirty);
+  el("subtitleProviderPriority").addEventListener("change", markDirty);
+  el("releasePriority").addEventListener("input", markDirty);
+  el("matchRelease").addEventListener("change", markDirty);
   el("subtitleCooldown").addEventListener("input", markDirty);
   el("ignoreLabels").addEventListener("input", markDirty);
   el("codecPriority").addEventListener("input", markDirty);

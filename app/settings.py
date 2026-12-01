@@ -29,6 +29,11 @@ def current_settings(cfg: dict) -> dict[str, Any]:
         "trust_unknown_subtitles": bool(cfg["subtitles"].get("trust_unknown", True)),
         "plex_subtitle_fallback": bool(cfg["subtitles"].get("plex_fallback", True)),
         "keep_selected_forced": bool(cfg["subtitles"].get("keep_selected_forced", True)),
+        "subtitle_provider_priority": list(
+            cfg["subtitles"].get("provider_priority") or ["opensubtitles", "plex"]
+        ),
+        "release_priority": list(cfg["subtitles"].get("release_priority") or []),
+        "match_release": bool(cfg["subtitles"].get("match_release", True)),
         "subtitle_cooldown_days": int(cfg["subtitles"].get("cooldown_days", 7)),
         "priority": list(cfg["audio"].get("priority") or []),
         "codec_priority": list(cfg["audio"].get("codec_priority") or []),
@@ -81,6 +86,37 @@ def _labels(value: Any) -> list[str]:
         label = str(item).strip()
         if label and label not in result:
             result.append(label)
+    return result
+
+
+def _provider_priority(value: Any) -> list[str]:
+    if isinstance(value, str):
+        value = value.split(",")
+    if not isinstance(value, list):
+        raise SettingsError("subtitle_provider_priority: expected a list")
+    result: list[str] = []
+    for item in value:
+        provider = str(item).strip().lower()
+        if provider not in {"opensubtitles", "plex"}:
+            raise SettingsError(f"subtitle_provider_priority: unknown provider {provider!r}")
+        if provider not in result:
+            result.append(provider)
+    for provider in ("opensubtitles", "plex"):
+        if provider not in result:
+            result.append(provider)
+    return result
+
+
+def _release_priority(value: Any) -> list[str]:
+    if isinstance(value, str):
+        value = value.split(",")
+    if not isinstance(value, list):
+        raise SettingsError("release_priority: expected a list or comma-separated string")
+    result: list[str] = []
+    for item in value:
+        term = str(item).strip()
+        if term and term not in result:
+            result.append(term)
     return result
 
 
@@ -140,6 +176,14 @@ def validate_settings(payload: dict) -> dict[str, Any]:
             payload.get("keep_selected_forced", True),
             "keep_selected_forced",
         ),
+        "subtitle_provider_priority": _provider_priority(
+            payload.get("subtitle_provider_priority", ["opensubtitles", "plex"])
+        ),
+        "release_priority": _release_priority(payload.get("release_priority", [])),
+        "match_release": _as_bool(
+            payload.get("match_release", True),
+            "match_release",
+        ),
         "subtitle_cooldown_days": _as_int(
             payload.get("subtitle_cooldown_days", 7),
             "subtitle_cooldown_days",
@@ -176,6 +220,9 @@ def save_ui_settings(path: str | Path, values: dict[str, Any]) -> None:
             "trust_unknown": values["trust_unknown_subtitles"],
             "keep_selected_forced": values["keep_selected_forced"],
             "plex_fallback": values["plex_subtitle_fallback"],
+            "provider_priority": values["subtitle_provider_priority"],
+            "release_priority": values["release_priority"],
+            "match_release": values["match_release"],
             "cooldown_days": values["subtitle_cooldown_days"],
         },
     }
@@ -207,6 +254,9 @@ def update_settings(cfg: dict, engine: Any, payload: dict) -> dict[str, Any]:
     cfg["subtitles"]["trust_unknown"] = values["trust_unknown_subtitles"]
     cfg["subtitles"]["keep_selected_forced"] = values["keep_selected_forced"]
     cfg["subtitles"]["plex_fallback"] = values["plex_subtitle_fallback"]
+    cfg["subtitles"]["provider_priority"] = values["subtitle_provider_priority"]
+    cfg["subtitles"]["release_priority"] = values["release_priority"]
+    cfg["subtitles"]["match_release"] = values["match_release"]
     cfg["subtitles"]["cooldown_days"] = values["subtitle_cooldown_days"]
 
     engine.refresh_settings()

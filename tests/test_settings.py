@@ -27,6 +27,9 @@ def base_payload():
         "trust_unknown_subtitles": True,
         "keep_selected_forced": True,
         "plex_subtitle_fallback": True,
+        "subtitle_provider_priority": ["opensubtitles", "plex"],
+        "release_priority": [],
+        "match_release": True,
         "subtitle_cooldown_days": 7,
         "priority": ["channels", "default", "bitrate"],
         "codec_priority": ["truehd", "ac3", "aac"],
@@ -90,6 +93,18 @@ def test_keep_selected_forced_mapping():
     assert validate_settings(payload)["keep_selected_forced"] is False
 
 
+def test_subtitle_provider_and_release_priority():
+    payload = base_payload()
+    payload["subtitle_provider_priority"] = ["plex"]
+    payload["release_priority"] = "Crunchyroll, SubsPlease, Crunchyroll"
+    payload["match_release"] = False
+
+    values = validate_settings(payload)
+    assert values["subtitle_provider_priority"] == ["plex", "opensubtitles"]
+    assert values["release_priority"] == ["Crunchyroll", "SubsPlease"]
+    assert values["match_release"] is False
+
+
 def test_plex_subtitle_fallback_mapping():
     payload = base_payload()
     payload["plex_subtitle_fallback"] = False
@@ -138,6 +153,9 @@ def test_update_settings_mutates_cfg_and_persists(tmp_path):
     payload["subtitle_cooldown_days"] = 0
     payload["plex_subtitle_fallback"] = False
     payload["keep_selected_forced"] = False
+    payload["subtitle_provider_priority"] = ["plex"]
+    payload["release_priority"] = ["Crunchyroll"]
+    payload["match_release"] = False
 
     result = update_settings(cfg, engine, payload)
 
@@ -155,6 +173,9 @@ def test_update_settings_mutates_cfg_and_persists(tmp_path):
     assert cfg["subtitles"]["cooldown_days"] == 0
     assert cfg["subtitles"]["plex_fallback"] is False
     assert cfg["subtitles"]["keep_selected_forced"] is False
+    assert cfg["subtitles"]["provider_priority"] == ["plex", "opensubtitles"]
+    assert cfg["subtitles"]["release_priority"] == ["Crunchyroll"]
+    assert cfg["subtitles"]["match_release"] is False
     assert engine.refreshed == 1
     assert (tmp_path / "ui-settings.yaml").exists()
 
@@ -192,3 +213,6 @@ def test_current_settings_roundtrip():
     assert settings["subtitle_cooldown_days"] == 7
     assert settings["plex_subtitle_fallback"] is True
     assert settings["keep_selected_forced"] is True
+    assert settings["subtitle_provider_priority"] == ["opensubtitles", "plex"]
+    assert settings["release_priority"] == []
+    assert settings["match_release"] is True

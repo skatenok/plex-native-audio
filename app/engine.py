@@ -27,6 +27,7 @@ from .planner import (
     is_text_subtitle,
 )
 from .plex import PlexClient, PlexError
+from .release_match import release_score as release_match_score
 from .state import State
 from .subtitles import (
     looks_like_subtitle,
@@ -68,6 +69,9 @@ def settings_fingerprint(cfg: dict) -> str:
                 "trust_unknown",
                 "keep_selected_forced",
                 "plex_fallback",
+                "provider_priority",
+                "release_priority",
+                "match_release",
             )
         },
         "language": cfg.get("language") or {},
@@ -373,6 +377,20 @@ class Engine:
             plan.notes.append("subtitle download skipped (retry cooldown)")
             return item, plan, False
 
+        video_name = _file_stem(plan.parts[0].file) if plan.parts and plan.parts[0].file else ""
+        release_terms = self.cfg["subtitles"].get("release_priority") or []
+        match_release = bool(self.cfg["subtitles"].get("match_release", True))
+        providers = [
+            str(provider).lower()
+            for provider in (self.cfg["subtitles"].get("provider_priority") or ["opensubtitles", "plex"])
+        ]
+        plex_first = providers[:1] == ["plex"]
+
+        if plex_first:
+            item, plan, ok = self._ensure_subtitles_via_plex(item, plan, target)
+            if ok:
+                return item, plan, True
+
         if self._os_quota_exhausted:
             return self._subtitle_failure(
                 item,
@@ -380,6 +398,7 @@ class Engine:
                 target,
                 "OpenSubtitles quota exhausted for this scan; using Plex",
                 "quota-exceeded",
+                allow_plex=not plex_first,
             )
 
         if not self.os_client.available:
@@ -389,6 +408,7 @@ class Engine:
                 target,
                 "subtitles missing; OpenSubtitles API key is not configured",
                 "not-configured",
+                allow_plex=not plex_first,
             )
         if not self.os_client.can_download:
             return self._subtitle_failure(
@@ -397,6 +417,7 @@ class Engine:
                 target,
                 "subtitles missing; OpenSubtitles login is not configured",
                 "not-configured",
+                allow_plex=not plex_first,
             )
 
         mappings = self.cfg["paths"]["mappings"]
@@ -451,6 +472,7 @@ class Engine:
                 target,
                 f"subtitle search failed: {exc}",
                 f"search-error: {exc}",
+                allow_plex=not plex_first,
             )
 
         usable = [candidate for candidate in candidates if not candidate.forced]
@@ -463,8 +485,21 @@ class Engine:
                 target,
                 "no suitable subtitles found on OpenSubtitles",
                 "not-found",
+                allow_plex=not plex_first,
             )
 
+        usable.sort(
+            key=lambda candidate: (
+                release_match_score(
+                    video_name,
+                    candidate.release,
+                    release_terms,
+                    match_release,
+                ),
+                candidate.score,
+            ),
+            reverse=True,
+        )
         best = usable[0]
         log.info("Downloading subtitles for %s: %s (score %.0f)", title, best.release, best.score)
         try:
@@ -481,6 +516,7 @@ class Engine:
                 target,
                 f"subtitle download quota exceeded: {exc}",
                 "quota-exceeded",
+                allow_plex=not plex_first,
             )
         except OpenSubtitlesError as exc:
             return self._subtitle_failure(
@@ -489,6 +525,7 @@ class Engine:
                 target,
                 f"subtitle download failed: {exc}",
                 f"download-error: {exc}",
+                allow_plex=not plex_first,
             )
 
         data = prepare_subtitle_bytes(data, bool(self.cfg["subtitles"]["convert_to_utf8"]))
@@ -499,6 +536,7 @@ class Engine:
                 target,
                 "downloaded subtitle looks invalid, skipped",
                 "invalid-payload",
+                allow_plex=not plex_first,
             )
 
         upload_mode = self.cfg["subtitles"]["upload_mode"]
@@ -562,6 +600,7 @@ class Engine:
                 target,
                 "subtitle could not be saved (no writable mapping)",
                 "not-saved",
+                allow_plex=not plex_first,
             )
 
         self.state.mark_subtitle_attempt(rating_key, "ok")
@@ -583,11 +622,12 @@ class Engine:
         target: Target,
         reason: str,
         attempt: str,
+        allow_plex: bool = True,
     ) -> tuple[dict, ItemPlan, bool]:
         log.warning("Subtitles for %s: %s", plan.title, reason)
         plan.notes.append(reason)
 
-        if bool(self.cfg["subtitles"].get("plex_fallback", True)):
+        if allow_plex and bool(self.cfg["subtitles"].get("plex_fallback", True)):
             item, plan, ok = self._ensure_subtitles_via_plex(item, plan, target)
             if ok:
                 return item, plan, True
@@ -604,6 +644,9 @@ class Engine:
         """Use Plex's own on-demand subtitle search (the manual UI search)."""
         rating_key = str(item.get("ratingKey"))
         title = plan.title
+        video_name = _file_stem(plan.parts[0].file) if plan.parts and plan.parts[0].file else ""
+        release_terms = self.cfg["subtitles"].get("release_priority") or []
+        match_release = bool(self.cfg["subtitles"].get("match_release", True))
         log.info("Trying Plex on-demand subtitles for %s", title)
         try:
             results = self.plex.search_subtitles(rating_key, self.subtitle_language)
@@ -629,6 +672,21 @@ class Engine:
             key=lambda stream: (
                 int(is_text_subtitle(stream)),
                 int(not is_hearing_impaired(stream)),
+                release_match_score(
+                    video_name,
+                    " ".join(
+                        str(stream.get(field) or "")
+                        for field in (
+                            "release",
+                            "title",
+                            "displayTitle",
+                            "extendedDisplayTitle",
+                            "providerTitle",
+                        )
+                    ),
+                    release_terms,
+                    match_release,
+                ),
                 to_int(stream.get("score")),
             ),
             reverse=True,

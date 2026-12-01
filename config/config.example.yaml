@@ -50,6 +50,12 @@ subtitles:
   # Plex sometimes marks a full external SRT as forced. Keep an already
   # selected forced track instead of downloading a duplicate.
   keep_selected_forced: true
+  # Which source is tried first: opensubtitles or plex
+  provider_priority: [opensubtitles, plex]
+  # Explicit release/provider priority, e.g. [Crunchyroll, SubsPlease]
+  release_priority: []
+  # Compare candidate release with the video filename
+  match_release: true
   # If OpenSubtitles has no result or download fails, use Plex's own
   # on-demand subtitle search (the one from the manual player menu).
   plex_fallback: true
