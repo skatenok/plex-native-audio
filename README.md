@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.36`
+- 📦 Теги: `latest`, `0.3.37`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа. Внутри есть `ffmpeg` для проверки
@@ -512,6 +512,7 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `PUID` / `PGID` | `1000` / `1000` | опц. | uid/gid процесса |
 | `CONFIG_DIR` | `./config` | опц. | Хост-папка для `/config` в compose |
 | `MEDIA_PATH` | `./media` | опц. | Хост-путь к медиатеке для `/media` |
+| `PLEX_MEDIA_PATH` | — | опц. | Путь, как его видит Plex; маппится на `MEDIA_ROOT` (`/media`) |
 | `DOCKERHUB_USER` / `TAG` | `skatenok` / `latest` | опц. | Имя образа для compose |
 | `FORCE_IPV4` | `false` | опц. | Только IPv4 для внешних запросов |
 | `SOCKS5_PROXY` | — | опц. | SOCKS5 только для TMDB/OpenSubtitles |
@@ -713,7 +714,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             155 тестов
+tests/             156 тестов
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml

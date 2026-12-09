@@ -329,6 +329,17 @@ def load_config(explicit: str | None = None) -> dict:
             raise ValueError(f"Invalid value for {env_name}: {raw!r} ({exc})") from exc
         _set(cfg, dotted, value)
 
+    # Single-mapping shortcut for common Docker setups: Plex sees the library
+    # at PLEX_MEDIA_PATH, while the container mounts it at MEDIA_ROOT (/media).
+    plex_media_path = os.environ.get("PLEX_MEDIA_PATH", "").strip()
+    if plex_media_path and not cfg["paths"].get("mappings"):
+        cfg["paths"]["mappings"] = [
+            {
+                "from": plex_media_path,
+                "to": str(cfg.get("media_root") or "/media"),
+            }
+        ]
+
     cfg = _expand(cfg)
 
     # Running from source outside a container should use ./config, while the
