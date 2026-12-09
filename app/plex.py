@@ -201,6 +201,53 @@ class PlexClient:
         path = f"/library/metadata/{rating_key}/subtitles"
         return self._json(self._request("PUT", path, params), path)
 
+    def stream_bytes(
+        self,
+        stream_key: str,
+        extension: str | None = None,
+        max_bytes: int = 2_000_000,
+    ) -> bytes | None:
+        """Fetch a subtitle stream body (external/uploads/on-demand).
+
+        Plex exposes sidecar and downloaded subtitles at
+        ``/library/streams/<id>.<format>``; some builds also accept the key
+        without an extension. Returns None when the stream is not fetchable.
+        """
+        key = str(stream_key or "").strip()
+        if not key:
+            return None
+        paths = [key]
+        ext = str(extension or "").lstrip(".").lower()
+        if ext:
+            base, separator, query = key.partition("?")
+            if not base.lower().endswith("." + ext):
+                paths.insert(0, f"{base}.{ext}{separator}{query}")
+
+        for path in paths:
+            url = path if path.startswith(("http://", "https://")) else f"{self.base_url}{path}"
+            try:
+                with self._session.get(
+                    url,
+                    timeout=self.timeout,
+                    stream=True,
+                    headers={"Accept": "*/*"},
+                ) as response:
+                    if not response.ok:
+                        continue
+                    chunks: list[bytes] = []
+                    total = 0
+                    for chunk in response.iter_content(65536):
+                        if not chunk:
+                            continue
+                        chunks.append(chunk)
+                        total += len(chunk)
+                        if total >= max_bytes:
+                            break
+                    return b"".join(chunks)
+            except requests.RequestException as exc:
+                log.debug("Cannot fetch Plex stream %s: %s", path, exc)
+        return None
+
     # -- helpers --------------------------------------------------------
     @staticmethod
     def has_streams(item: dict) -> bool:

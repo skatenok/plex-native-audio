@@ -198,6 +198,22 @@ def test_selected_forced_subtitle_is_kept():
     assert needs_download is True
 
 
+def test_probed_full_forced_track_is_treated_as_full():
+    probed = stream(
+        6,
+        3,
+        "rus",
+        codec="srt",
+        forced=True,
+        title="Русский Принудительно (SRT)",
+        _pna_full_subtitle=1,
+    )
+    chosen, needs_download, note = choose_subtitle([probed], "ru")
+    assert chosen["id"] == "6"
+    assert needs_download is False
+    assert note is None
+
+
 def test_forced_only_triggers_download_by_default():
     subs = [stream(6, 3, "rus", forced=True)]
     chosen, needs_download, note = choose_subtitle(subs, "ru")

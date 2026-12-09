@@ -34,6 +34,18 @@ def test_stream_language_ignores_unknown():
     assert stream_language({}) is None
 
 
+def test_stream_language_falls_back_to_title():
+    assert (
+        stream_language(
+            {"language": "Unknown", "title": "Русский Принудительно (SRT)"}
+        )
+        == "ru"
+    )
+    assert stream_language({"title": "English (SDH)"}) == "en"
+    assert stream_language({"title": "Español (SRT)"}) == "es"
+    assert stream_language({"title": "Signs & Songs"}) is None
+
+
 def test_country_mapping():
     assert country_language("United States of America") == "en"
     assert country_language("USA") == "en"

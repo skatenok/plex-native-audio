@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.29`
+- 📦 Теги: `latest`, `0.3.30`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -386,6 +386,14 @@ language:
   (`subtitles.trust_unknown: true`);
 - если выбранная дорожка помечена `forced`, но на самом деле полная, она
   сохраняется (`subtitles.keep_selected_forced: true`);
+- если в нужном языке есть только «forced»-дорожка, приложение может проверить
+  её содержимое: скачивает поток из Plex и считает число реплик (с учётом
+  длительности эпизода) и размер. Если реплик достаточно (по умолчанию
+  ≥ 40 и не меньше ~4 в минуту), дорожка считается полным переводом, даже если
+  Plex пометил её forced; размер используется, когда реплики посчитать не
+  удалось. Отключается через `subtitles.probe_forced: false`, пороги задаются
+  `subtitles.forced_min_bytes`, `subtitles.forced_min_cues` и
+  `subtitles.forced_cues_per_minute`;
 - если подходящих нет — поиск и скачивание на OpenSubtitles;
 - повторный поиск для одного тайтла ограничен кулдауном OpenSubtitles
   (`subtitles.cooldown_days`, по умолчанию 7 дней; `0` — без ограничения);
@@ -473,6 +481,10 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `SUBTITLE_DOWNLOAD` | `true` | опц. | Скачивать отсутствующие субтитры |
 | `SUBTITLE_TRUST_UNKNOWN` | `true` | опц. | Доверять субтитрам Unknown |
 | `SUBTITLE_KEEP_SELECTED_FORCED` | `true` | опц. | Не заменять выбранную forced-дорожку |
+| `SUBTITLE_PROBE_FORCED` | `true` | опц. | Проверять содержимое forced-дорожки и считать её полной, если она большая |
+| `SUBTITLE_FORCED_MIN_BYTES` | `8000` | опц. | Порог размера субтитра для проверки forced |
+| `SUBTITLE_FORCED_MIN_CUES` | `40` | опц. | Минимальное число реплик для проверки forced |
+| `SUBTITLE_FORCED_CUES_PER_MINUTE` | `4` | опц. | Сколько реплик в минуту считать признаком полного перевода |
 | `SUBTITLE_PROVIDER_PRIORITY` | `opensubtitles,plex` | опц. | Порядок источников субтитров |
 | `SUBTITLE_RELEASE_PRIORITY` | — | опц. | Приоритетные слова релиза/провайдера |
 | `SUBTITLE_MATCH_RELEASE` | `true` | опц. | Сравнивать релиз с именем файла |
@@ -527,6 +539,10 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `subtitles.download` | `true` | Скачивать отсутствующие |
 | `subtitles.trust_unknown` | `true` | Доверять Unknown |
 | `subtitles.keep_selected_forced` | `true` | Не заменять уже выбранную forced-дорожку |
+| `subtitles.probe_forced` | `true` | Проверять размер/число реплик у forced-дорожки |
+| `subtitles.forced_min_bytes` | `8000` | Порог размера, байт |
+| `subtitles.forced_min_cues` | `40` | Минимальное число реплик |
+| `subtitles.forced_cues_per_minute` | `4` | Реплик в минуту для полного перевода |
 | `subtitles.provider_priority` | `[opensubtitles, plex]` | Порядок источников субтитров |
 | `subtitles.release_priority` | `[]` | Приоритетные слова релиза/провайдера |
 | `subtitles.match_release` | `true` | Сравнивать релиз с именем файла |
@@ -653,7 +669,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             141 тест
+tests/             151 тест
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml
