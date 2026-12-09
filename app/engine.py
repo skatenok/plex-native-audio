@@ -183,6 +183,9 @@ class Engine:
         status, notes = self._status(plan, apply, changed, downloaded)
         notes = plan.notes + [note for note in notes if note not in plan.notes]
         changes = self.applier.describe_changes(item, plan, downloaded)
+        if plan.needs_subtitle and probe_notes:
+            # Surface why a forced-only subtitle was not accepted in the UI.
+            changes.extend(note for note in probe_notes if note not in changes)
         self._log_result(item, target, plan, status, audio_label, subtitle_label, applied_users, notes)
 
         for part in plan.parts:

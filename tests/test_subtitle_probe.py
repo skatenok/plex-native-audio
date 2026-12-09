@@ -249,3 +249,4 @@ def test_engine_still_downloads_for_small_forced_track():
 
     assert result.status == "subs-missing"
     assert "42" not in engine.state.processed
+    assert any("looks like a real forced track" in change for change in result.changes)
