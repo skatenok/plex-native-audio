@@ -55,7 +55,9 @@ subtitles:
   probe_forced: true
   # Plex returns 501 for embedded subtitles; extract them with ffmpeg
   probe_embedded: true
-  ffmpeg_timeout: 30
+  # Plex can hang on embedded subtitle streams; keep the probe short.
+  stream_probe_timeout: 4
+  ffmpeg_timeout: 10
   forced_min_bytes: 8000
   forced_min_cues: 40
   forced_cues_per_minute: 4

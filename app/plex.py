@@ -209,6 +209,7 @@ class PlexClient:
         stream_key: str,
         extensions: str | list[str] | None = None,
         max_bytes: int = 2_000_000,
+        timeout: float | None = None,
     ) -> bytes | None:
         """Fetch a subtitle stream body (sidecar/uploaded/on-demand).
 
@@ -242,7 +243,7 @@ class PlexClient:
             try:
                 with self._session.get(
                     url,
-                    timeout=self.timeout,
+                    timeout=timeout or self.timeout,
                     stream=True,
                     headers={"Accept": "*/*"},
                 ) as response:
@@ -252,6 +253,10 @@ class PlexClient:
                         log.debug(
                             "Plex stream %s returned HTTP %s", path, response.status_code
                         )
+                        # 501 means the stream is embedded, not a sidecar file;
+                        # other extensions will not help.
+                        if response.status_code in {403, 501}:
+                            return None
                         continue
                     chunks: list[bytes] = []
                     total = 0
@@ -263,6 +268,9 @@ class PlexClient:
                         if total >= max_bytes:
                             break
                     return b"".join(chunks)
+            except requests.Timeout:
+                log.debug("Plex stream %s timed out", path)
+                return None
             except requests.RequestException as exc:
                 log.debug("Cannot fetch Plex stream %s: %s", path, exc)
         return None

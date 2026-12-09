@@ -84,7 +84,10 @@ DEFAULTS: dict[str, Any] = {
         # Embedded subtitles cannot be fetched via /library/streams (HTTP 501).
         # Extract them from the media file with ffmpeg when it is available.
         "probe_embedded": True,
-        "ffmpeg_timeout": 30,
+        # Plex may hang instead of returning 501 for embedded subtitles, so
+        # keep the probe request short and fall back to ffmpeg quickly.
+        "stream_probe_timeout": 4,
+        "ffmpeg_timeout": 10,
         "forced_min_bytes": 8000,
         "forced_min_cues": 40,
         "forced_cues_per_minute": 4,
@@ -227,6 +230,7 @@ ENV_OVERRIDES: dict[str, tuple[str, Any]] = {
     "SUBTITLE_KEEP_SELECTED_FORCED": ("subtitles.keep_selected_forced", _as_bool),
     "SUBTITLE_PROBE_FORCED": ("subtitles.probe_forced", _as_bool),
     "SUBTITLE_PROBE_EMBEDDED": ("subtitles.probe_embedded", _as_bool),
+    "SUBTITLE_STREAM_PROBE_TIMEOUT": ("subtitles.stream_probe_timeout", int),
     "SUBTITLE_FFMPEG_TIMEOUT": ("subtitles.ffmpeg_timeout", int),
     "SUBTITLE_FORCED_MIN_BYTES": ("subtitles.forced_min_bytes", int),
     "SUBTITLE_FORCED_MIN_CUES": ("subtitles.forced_min_cues", int),
@@ -401,6 +405,7 @@ def validate_config(cfg: dict) -> list[str]:
         "forced_min_bytes",
         "forced_min_cues",
         "forced_cues_per_minute",
+        "stream_probe_timeout",
         "ffmpeg_timeout",
     ):
         try:

@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.34`
+- 📦 Теги: `latest`, `0.3.35`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа. Внутри есть `ffmpeg` для проверки
@@ -393,7 +393,9 @@ language:
   Plex пометил её forced; размер используется, когда реплики посчитать не
   удалось. Для **встроенных** дорожек Plex отдаёт `HTTP 501`, поэтому
   приложение извлекает их из самого файла через `ffmpeg` (нужен доступ к медиа
-  через `MEDIA_PATH`/`paths.mappings`). Отключается через
+  через `MEDIA_PATH`/`paths.mappings`). Запрос к Plex ограничен
+  `subtitles.stream_probe_timeout` (по умолчанию 4 секунды), чтобы скан не
+  зависал на встроенных дорожках. Отключается через
   `subtitles.probe_forced: false`, пороги задаются
   `subtitles.forced_min_bytes`, `subtitles.forced_min_cues` и
   `subtitles.forced_cues_per_minute`;
@@ -487,7 +489,8 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `SUBTITLE_KEEP_SELECTED_FORCED` | `true` | опц. | Не заменять выбранную forced-дорожку |
 | `SUBTITLE_PROBE_FORCED` | `true` | опц. | Проверять содержимое forced-дорожки и считать её полной, если она большая |
 | `SUBTITLE_PROBE_EMBEDDED` | `true` | опц. | Извлекать встроенные дорожки через ffmpeg |
-| `SUBTITLE_FFMPEG_TIMEOUT` | `30` | опц. | Таймаут извлечения встроенного субтитра, секунд |
+| `SUBTITLE_STREAM_PROBE_TIMEOUT` | `4` | опц. | Таймаут запроса потока из Plex, секунд |
+| `SUBTITLE_FFMPEG_TIMEOUT` | `10` | опц. | Таймаут извлечения встроенного субтитра, секунд |
 | `SUBTITLE_FORCED_MIN_BYTES` | `8000` | опц. | Порог размера субтитра для проверки forced |
 | `SUBTITLE_FORCED_MIN_CUES` | `40` | опц. | Минимальное число реплик для проверки forced |
 | `SUBTITLE_FORCED_CUES_PER_MINUTE` | `4` | опц. | Сколько реплик в минуту считать признаком полного перевода |
@@ -547,7 +550,8 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `subtitles.keep_selected_forced` | `true` | Не заменять уже выбранную forced-дорожку |
 | `subtitles.probe_forced` | `true` | Проверять размер/число реплик у forced-дорожки |
 | `subtitles.probe_embedded` | `true` | Извлекать встроенные дорожки через ffmpeg |
-| `subtitles.ffmpeg_timeout` | `30` | Таймаут ffmpeg, секунд |
+| `subtitles.stream_probe_timeout` | `4` | Таймаут запроса потока из Plex, секунд |
+| `subtitles.ffmpeg_timeout` | `10` | Таймаут ffmpeg, секунд |
 | `subtitles.forced_min_bytes` | `8000` | Порог размера, байт |
 | `subtitles.forced_min_cues` | `40` | Минимальное число реплик |
 | `subtitles.forced_cues_per_minute` | `4` | Реплик в минуту для полного перевода |

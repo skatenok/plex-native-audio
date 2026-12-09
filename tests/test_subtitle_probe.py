@@ -70,7 +70,7 @@ class ProbePlex:
         self.data = data
         self.fetches = []
 
-    def stream_bytes(self, key, extension=None, max_bytes=2_000_000):
+    def stream_bytes(self, key, extension=None, max_bytes=2_000_000, timeout=None):
         self.fetches.append((key, extension))
         return self.data
 
@@ -152,6 +152,7 @@ def test_embedded_track_is_extracted_with_ffmpeg(tmp_path, monkeypatch):
     part["file"] = "/mnt/user/media/TV/Show/episode.mkv"
     subtitle = part["Stream"][2]
     subtitle.pop("key")
+    subtitle["location"] = "embedded"
     plex = ProbePlex(None)
     plex.last_stream_status = 501
     cfg = probe_cfg()
@@ -178,6 +179,8 @@ def test_embedded_track_is_extracted_with_ffmpeg(tmp_path, monkeypatch):
 
     assert notes and "looks like a full track" in notes[0]
     assert subtitle["_pna_full_subtitle"] == 1
+    # Embedded tracks skip the Plex request entirely.
+    assert plex.fetches == []
     assert calls["command"][0] == "/usr/bin/ffmpeg"
     assert "-map" in calls["command"]
     assert "0:5" in calls["command"]
@@ -225,7 +228,7 @@ class EnginePlex:
         self.calls = []
         self.downloads = []
 
-    def stream_bytes(self, key, extension=None, max_bytes=2_000_000):
+    def stream_bytes(self, key, extension=None, max_bytes=2_000_000, timeout=None):
         return self.data
 
     def set_streams(self, part_id, audio_stream_id=None, subtitle_stream_id=None, token=None):

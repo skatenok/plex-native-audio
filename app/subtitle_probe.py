@@ -6,6 +6,7 @@ import logging
 import re
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -99,15 +100,20 @@ def probe_forced_subtitles(
                     or stream.get("key")
                     or "-"
                 )
+                started = time.monotonic()
                 result = _probe_stream(
                     plex, stream, part, cfg, min_bytes, min_cues, cache
                 )
+                elapsed = time.monotonic() - started
                 if not result.full:
                     if not result.fetched:
                         log.info(
-                            "Cannot inspect forced subtitle for %s: stream %s is not readable",
+                            "Cannot inspect forced subtitle for %s: stream %s is not readable"
+                            " (HTTP %s, %.1fs)",
                             item.get("title") or item.get("ratingKey"),
                             result.key or "-",
+                            result.status if result.status else "?",
+                            elapsed,
                         )
                         detail = f"HTTP {result.status}" if result.status else "no response"
                         hint = ""
@@ -178,11 +184,20 @@ def _probe_stream(
     if cache is not None and cache_key in cache:
         return cache[cache_key]
 
+    location = str(stream.get("location") or "").lower()
+    is_external = location in {"external", "sidecar"}
+    is_embedded = location in {"embedded", "internal"}
+
     extensions = _CODEC_EXTENSIONS.get(codec) or ([codec] if codec else [])
-    data = plex.stream_bytes(key, extensions)
-    status = getattr(plex, "last_stream_status", None)
-    source = "plex"
-    if not data:
+    data = None
+    status: int | None = 501 if is_embedded else None
+    source = ""
+    if not is_embedded:
+        timeout = max(1, to_int(cfg["subtitles"].get("stream_probe_timeout"), 4))
+        data = plex.stream_bytes(key, extensions, timeout=timeout)
+        status = getattr(plex, "last_stream_status", status)
+        source = "plex" if data else ""
+    if not data and not is_external:
         data = _extract_embedded(part, stream, cfg)
         source = "ffmpeg" if data else ""
 
