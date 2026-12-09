@@ -6,11 +6,11 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.33`
+- 📦 Теги: `latest`, `0.3.34`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
-Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
-в сжатом виде в Docker Hub.
+Образ собран на Alpine Linux в два этапа. Внутри есть `ffmpeg` для проверки
+встроенных субтитров, поэтому локально образ занимает ~75 МБ.
 
 ## Возможности
 
@@ -391,7 +391,10 @@ language:
   длительности эпизода) и размер. Если реплик достаточно (по умолчанию
   ≥ 40 и не меньше ~4 в минуту), дорожка считается полным переводом, даже если
   Plex пометил её forced; размер используется, когда реплики посчитать не
-  удалось. Отключается через `subtitles.probe_forced: false`, пороги задаются
+  удалось. Для **встроенных** дорожек Plex отдаёт `HTTP 501`, поэтому
+  приложение извлекает их из самого файла через `ffmpeg` (нужен доступ к медиа
+  через `MEDIA_PATH`/`paths.mappings`). Отключается через
+  `subtitles.probe_forced: false`, пороги задаются
   `subtitles.forced_min_bytes`, `subtitles.forced_min_cues` и
   `subtitles.forced_cues_per_minute`;
 - если подходящих нет — поиск и скачивание на OpenSubtitles;
@@ -483,6 +486,8 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `SUBTITLE_ACCEPT_FORCED_FALLBACK` | `false` | опц. | Брать forced, если полного перевода нет |
 | `SUBTITLE_KEEP_SELECTED_FORCED` | `true` | опц. | Не заменять выбранную forced-дорожку |
 | `SUBTITLE_PROBE_FORCED` | `true` | опц. | Проверять содержимое forced-дорожки и считать её полной, если она большая |
+| `SUBTITLE_PROBE_EMBEDDED` | `true` | опц. | Извлекать встроенные дорожки через ffmpeg |
+| `SUBTITLE_FFMPEG_TIMEOUT` | `30` | опц. | Таймаут извлечения встроенного субтитра, секунд |
 | `SUBTITLE_FORCED_MIN_BYTES` | `8000` | опц. | Порог размера субтитра для проверки forced |
 | `SUBTITLE_FORCED_MIN_CUES` | `40` | опц. | Минимальное число реплик для проверки forced |
 | `SUBTITLE_FORCED_CUES_PER_MINUTE` | `4` | опц. | Сколько реплик в минуту считать признаком полного перевода |
@@ -541,6 +546,8 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `subtitles.trust_unknown` | `true` | Доверять Unknown |
 | `subtitles.keep_selected_forced` | `true` | Не заменять уже выбранную forced-дорожку |
 | `subtitles.probe_forced` | `true` | Проверять размер/число реплик у forced-дорожки |
+| `subtitles.probe_embedded` | `true` | Извлекать встроенные дорожки через ffmpeg |
+| `subtitles.ffmpeg_timeout` | `30` | Таймаут ffmpeg, секунд |
 | `subtitles.forced_min_bytes` | `8000` | Порог размера, байт |
 | `subtitles.forced_min_cues` | `40` | Минимальное число реплик |
 | `subtitles.forced_cues_per_minute` | `4` | Реплик в минуту для полного перевода |
@@ -640,9 +647,12 @@ docker compose run --rm plex-native-audio report
   `SUBTITLE_FORCED_MIN_CUES`;
 - `forced subtitle '...' could not be read from Plex (HTTP 501, ...)` — Plex
   отдаёт через `/library/streams` только **sidecar**-субтитры, а встроенные
-  (embedded) дорожки возвращают `501`. Варианты: включить
-  `SUBTITLE_ACCEPT_FORCED_FALLBACK=true`, вынести дорожку в отдельный `.ru.srt`
-  или снять forced-флаг в самом файле (`mkvpropedit`/`ffmpeg`);
+  (embedded) дорожки возвращают `501`. Приложение пытается извлечь такую
+  дорожку через `ffmpeg`, но для этого файл должен быть доступен внутри
+  контейнера: проверьте `MEDIA_PATH` и `paths.mappings`. Если извлечь не
+  удалось, можно включить `SUBTITLE_ACCEPT_FORCED_FALLBACK=true`, вынести
+  дорожку в отдельный `.ru.srt` или снять forced-флаг в файле
+  (`mkvpropedit`/`ffmpeg`);
 - `HTTP 403` — токен/права или reverse proxy; `HTTP 404` — неверный id/формат
   или Plex не видит файл; `HTTP 502/504` — reverse proxy блокирует
   `/library/streams`, попробуйте прямой адрес Plex;
@@ -688,7 +698,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             153 теста
+tests/             154 теста
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml

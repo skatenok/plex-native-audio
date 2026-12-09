@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import logging
 import re
+import shutil
+import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 from .languages import canonical, language_matches, stream_language
 from .plex import PlexClient
 from .planner import is_forced_subtitle, is_text_subtitle
-from .subtitles import looks_like_subtitle, prepare_subtitle_bytes
+from .subtitles import looks_like_subtitle, map_plex_path, prepare_subtitle_bytes
 from .util import as_list, to_bool, to_int
 
 log = logging.getLogger(__name__)
@@ -23,6 +26,7 @@ class ProbeResult:
     fetched: bool = False
     key: str = ""
     status: int | None = None
+    source: str = ""
 
 
 _CODEC_EXTENSIONS = {
@@ -95,7 +99,9 @@ def probe_forced_subtitles(
                     or stream.get("key")
                     or "-"
                 )
-                result = _probe_stream(plex, stream, min_bytes, min_cues, cache)
+                result = _probe_stream(
+                    plex, stream, part, cfg, min_bytes, min_cues, cache
+                )
                 if not result.full:
                     if not result.fetched:
                         log.info(
@@ -104,9 +110,15 @@ def probe_forced_subtitles(
                             result.key or "-",
                         )
                         detail = f"HTTP {result.status}" if result.status else "no response"
+                        hint = ""
+                        if result.status == 501:
+                            hint = (
+                                "; embedded track could not be extracted"
+                                " (check MEDIA_PATH/paths.mappings)"
+                            )
                         notes.append(
                             f"forced subtitle '{label}' could not be read from Plex "
-                            f"({detail}, {result.key or 'no stream key'})"
+                            f"({detail}, {result.key or 'no stream key'}){hint}"
                         )
                     else:
                         log.info(
@@ -144,31 +156,46 @@ def probe_forced_subtitles(
 def _probe_stream(
     plex: PlexClient,
     stream: dict,
+    part: dict,
+    cfg: dict,
     min_bytes: int,
     min_cues: int,
     cache: dict[str, ProbeResult] | None,
 ) -> ProbeResult:
     key = str(stream.get("key") or "")
     if not key and stream.get("id") is not None:
-        # Embedded streams often have no key, but Plex can still extract them
-        # by id.
+        # Embedded streams often have no key, but Plex can still try by id.
         key = f"/library/streams/{stream.get('id')}"
     if not key:
         return ProbeResult(False, key="")
 
     declared_size = to_int(stream.get("size"))
     codec = str(stream.get("codec") or stream.get("format") or "").lower()
-    cache_key = f"{key}|{codec}|{min_bytes}|{min_cues}"
+    part_file = str(part.get("file") or "")
+    cache_key = (
+        f"{key}|{part_file}|{stream.get('index')}|{codec}|{min_bytes}|{min_cues}"
+    )
     if cache is not None and cache_key in cache:
         return cache[cache_key]
 
     extensions = _CODEC_EXTENSIONS.get(codec) or ([codec] if codec else [])
     data = plex.stream_bytes(key, extensions)
     status = getattr(plex, "last_stream_status", None)
+    source = "plex"
+    if not data:
+        data = _extract_embedded(part, stream, cfg)
+        source = "ffmpeg" if data else ""
+
     if not data:
         log.debug("Cannot read forced subtitle stream %s; leaving it as forced", key)
         result = ProbeResult(
-            False, declared_size, 0, fetched=False, key=key, status=status
+            False,
+            declared_size,
+            0,
+            fetched=False,
+            key=key,
+            status=status,
+            source="",
         )
     else:
         text = prepare_subtitle_bytes(data, True)
@@ -180,11 +207,98 @@ def _probe_stream(
             full = min_cues > 0 and cues >= min_cues
         else:
             full = min_bytes > 0 and looks_valid and len(data) >= min_bytes
-        result = ProbeResult(full, len(data), cues, fetched=True, key=key, status=status)
+        result = ProbeResult(
+            full,
+            len(data),
+            cues,
+            fetched=True,
+            key=key,
+            status=status,
+            source=source,
+        )
 
     if cache is not None:
         cache[cache_key] = result
     return result
+
+
+def _extract_embedded(part: dict, stream: dict, cfg: dict) -> bytes | None:
+    """Extract an embedded subtitle via ffmpeg (Plex answers 501 for these)."""
+    if not to_bool(cfg["subtitles"].get("probe_embedded", True)):
+        return None
+    index = to_int(stream.get("index"), -1)
+    if index < 0:
+        return None
+    file_path = _media_path(part, cfg)
+    if not file_path:
+        return None
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        log.debug("ffmpeg is not installed; cannot extract embedded subtitles")
+        return None
+    timeout = max(1, to_int(cfg["subtitles"].get("ffmpeg_timeout"), 30))
+    command = [
+        ffmpeg,
+        "-nostdin",
+        "-v",
+        "error",
+        "-i",
+        file_path,
+        "-map",
+        f"0:{index}",
+        "-c:s",
+        "srt",
+        "-f",
+        "srt",
+        "pipe:1",
+    ]
+    try:
+        process = subprocess.run(
+            command,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.debug("ffmpeg failed for %s stream %s: %s", file_path, index, exc)
+        return None
+    if process.returncode != 0 or not process.stdout:
+        stderr = (process.stderr or b"").decode("utf-8", "replace").strip()
+        log.debug(
+            "ffmpeg could not extract %s stream %s: %s",
+            file_path,
+            index,
+            stderr[:300],
+        )
+        return None
+    return process.stdout
+
+
+def _media_path(part: dict, cfg: dict) -> str | None:
+    raw = str(part.get("file") or "")
+    if not raw:
+        return None
+    mapped = map_plex_path(raw, cfg["paths"].get("mappings") or [])
+    for candidate in (mapped, raw):
+        if candidate and Path(candidate).is_file():
+            return candidate
+
+    # No explicit mapping: try the path suffix under the mounted media root.
+    # This covers /mnt/user/media/TV/... -> /media/TV/... and similar layouts.
+    media_root = Path(str(cfg.get("media_root") or "/media"))
+    if media_root.is_dir():
+        parts = [part for part in raw.replace("\\", "/").split("/") if part]
+        for start in range(len(parts)):
+            candidate = media_root.joinpath(*parts[start:])
+            if candidate.is_file():
+                log.debug("Resolved media path by suffix: %s -> %s", raw, candidate)
+                return str(candidate)
+
+    log.debug(
+        "Media file for subtitle probe is not accessible: %s (check MEDIA_PATH/paths.mappings)",
+        mapped or raw,
+    )
+    return None
 
 
 def _count_cues(data: bytes, codec: str) -> int:

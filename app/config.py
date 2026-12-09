@@ -81,6 +81,10 @@ DEFAULTS: dict[str, Any] = {
         # name contains ".forced." or when the embedded flag is wrong. Fetch
         # such tracks and treat them as full when they have enough content.
         "probe_forced": True,
+        # Embedded subtitles cannot be fetched via /library/streams (HTTP 501).
+        # Extract them from the media file with ffmpeg when it is available.
+        "probe_embedded": True,
+        "ffmpeg_timeout": 30,
         "forced_min_bytes": 8000,
         "forced_min_cues": 40,
         "forced_cues_per_minute": 4,
@@ -222,6 +226,8 @@ ENV_OVERRIDES: dict[str, tuple[str, Any]] = {
     "SUBTITLE_ACCEPT_FORCED_FALLBACK": ("subtitles.accept_forced_fallback", _as_bool),
     "SUBTITLE_KEEP_SELECTED_FORCED": ("subtitles.keep_selected_forced", _as_bool),
     "SUBTITLE_PROBE_FORCED": ("subtitles.probe_forced", _as_bool),
+    "SUBTITLE_PROBE_EMBEDDED": ("subtitles.probe_embedded", _as_bool),
+    "SUBTITLE_FFMPEG_TIMEOUT": ("subtitles.ffmpeg_timeout", int),
     "SUBTITLE_FORCED_MIN_BYTES": ("subtitles.forced_min_bytes", int),
     "SUBTITLE_FORCED_MIN_CUES": ("subtitles.forced_min_cues", int),
     "SUBTITLE_FORCED_CUES_PER_MINUTE": ("subtitles.forced_cues_per_minute", int),
@@ -391,7 +397,12 @@ def validate_config(cfg: dict) -> list[str]:
             problems.append("ERROR: subtitles.cooldown_days must be 0 or greater")
     except (TypeError, ValueError):
         problems.append("ERROR: subtitles.cooldown_days must be an integer")
-    for key in ("forced_min_bytes", "forced_min_cues", "forced_cues_per_minute"):
+    for key in (
+        "forced_min_bytes",
+        "forced_min_cues",
+        "forced_cues_per_minute",
+        "ffmpeg_timeout",
+    ):
         try:
             if int(subs.get(key, 0)) < 0:
                 problems.append(f"ERROR: subtitles.{key} must be 0 or greater")

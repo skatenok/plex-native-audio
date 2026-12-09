@@ -142,6 +142,47 @@ def test_html_error_page_is_not_treated_as_subtitle():
     assert notes and "looks like a real forced track" in notes[0]
 
 
+def test_embedded_track_is_extracted_with_ffmpeg(tmp_path, monkeypatch):
+    media = tmp_path / "TV" / "Show" / "episode.mkv"
+    media.parent.mkdir(parents=True)
+    media.write_bytes(b"fake media")
+    item = forced_item()
+    part = item["Media"][0]["Part"][0]
+    # Plex sees the host path; the container has the same suffix under /media.
+    part["file"] = "/mnt/user/media/TV/Show/episode.mkv"
+    subtitle = part["Stream"][2]
+    subtitle.pop("key")
+    plex = ProbePlex(None)
+    plex.last_stream_status = 501
+    cfg = probe_cfg()
+    cfg["media_root"] = str(tmp_path)
+
+    monkeypatch.setattr(
+        "app.subtitle_probe.shutil.which",
+        lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else None,
+    )
+    calls = {}
+
+    class Result:
+        returncode = 0
+        stdout = srt(cues=200)
+        stderr = b""
+
+    def fake_run(command, **kwargs):
+        calls["command"] = command
+        return Result()
+
+    monkeypatch.setattr("app.subtitle_probe.subprocess.run", fake_run)
+
+    notes = probe_forced_subtitles(item, plex, cfg)
+
+    assert notes and "looks like a full track" in notes[0]
+    assert subtitle["_pna_full_subtitle"] == 1
+    assert calls["command"][0] == "/usr/bin/ffmpeg"
+    assert "-map" in calls["command"]
+    assert "0:5" in calls["command"]
+
+
 def test_unreadable_embedded_stream_reports_http_status():
     item = forced_item()
     plex = ProbePlex(None)

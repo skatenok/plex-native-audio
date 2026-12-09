@@ -33,6 +33,8 @@ def settings_fingerprint(cfg: dict) -> str:
                 "trust_unknown",
                 "keep_selected_forced",
                 "probe_forced",
+                "probe_embedded",
+                "ffmpeg_timeout",
                 "forced_min_bytes",
                 "forced_min_cues",
                 "forced_cues_per_minute",

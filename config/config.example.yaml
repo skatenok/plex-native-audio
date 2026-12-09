@@ -53,6 +53,9 @@ subtitles:
   # Also inspect a forced-only track and treat it as full when its content is
   # large enough (Plex may label a full sidecar SRT as forced).
   probe_forced: true
+  # Plex returns 501 for embedded subtitles; extract them with ffmpeg
+  probe_embedded: true
+  ffmpeg_timeout: 30
   forced_min_bytes: 8000
   forced_min_cues: 40
   forced_cues_per_minute: 4
