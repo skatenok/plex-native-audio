@@ -95,6 +95,19 @@ def test_full_track_marked_forced_is_corrected():
     assert notes and "looks like a full track" in notes[0]
 
 
+def test_probe_uses_stream_id_when_key_is_missing():
+    item = forced_item()
+    subtitle = item["Media"][0]["Part"][0]["Stream"][2]
+    subtitle.pop("key")
+    plex = ProbePlex(srt(cues=200))
+
+    notes = probe_forced_subtitles(item, plex, probe_cfg())
+
+    assert plex.fetches == [("/library/streams/5", "srt")]
+    assert notes
+    assert subtitle["_pna_full_subtitle"] == 1
+
+
 def test_cue_threshold_grows_with_episode_duration():
     item = forced_item()
     item["duration"] = 60 * 60 * 1000
@@ -102,7 +115,7 @@ def test_cue_threshold_grows_with_episode_duration():
 
     notes = probe_forced_subtitles(item, plex, probe_cfg())
 
-    assert notes == []
+    assert notes and "looks like a real forced track" in notes[0]
     assert item["Media"][0]["Part"][0]["Stream"][2]["forced"] is True
 
 
@@ -115,7 +128,7 @@ def test_small_forced_track_stays_forced():
     subtitle = item["Media"][0]["Part"][0]["Stream"][2]
     assert subtitle["forced"] is True
     assert "_pna_full_subtitle" not in subtitle
-    assert notes == []
+    assert notes and "looks like a real forced track" in notes[0]
 
 
 def test_html_error_page_is_not_treated_as_subtitle():
@@ -126,7 +139,7 @@ def test_html_error_page_is_not_treated_as_subtitle():
 
     subtitle = item["Media"][0]["Part"][0]["Stream"][2]
     assert subtitle["forced"] is True
-    assert notes == []
+    assert notes and "looks like a real forced track" in notes[0]
 
 
 def test_probe_can_be_disabled():

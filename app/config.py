@@ -219,6 +219,7 @@ ENV_OVERRIDES: dict[str, tuple[str, Any]] = {
     "SUBTITLE_MODE": ("subtitles.mode", str),
     "SUBTITLE_DOWNLOAD": ("subtitles.download", _as_bool),
     "SUBTITLE_TRUST_UNKNOWN": ("subtitles.trust_unknown", _as_bool),
+    "SUBTITLE_ACCEPT_FORCED_FALLBACK": ("subtitles.accept_forced_fallback", _as_bool),
     "SUBTITLE_KEEP_SELECTED_FORCED": ("subtitles.keep_selected_forced", _as_bool),
     "SUBTITLE_PROBE_FORCED": ("subtitles.probe_forced", _as_bool),
     "SUBTITLE_FORCED_MIN_BYTES": ("subtitles.forced_min_bytes", int),

@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.30`
+- 📦 Теги: `latest`, `0.3.31`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -480,6 +480,7 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `SUBTITLE_MODE` | `always` | опц. | `always` / `foreign_only` |
 | `SUBTITLE_DOWNLOAD` | `true` | опц. | Скачивать отсутствующие субтитры |
 | `SUBTITLE_TRUST_UNKNOWN` | `true` | опц. | Доверять субтитрам Unknown |
+| `SUBTITLE_ACCEPT_FORCED_FALLBACK` | `false` | опц. | Брать forced, если полного перевода нет |
 | `SUBTITLE_KEEP_SELECTED_FORCED` | `true` | опц. | Не заменять выбранную forced-дорожку |
 | `SUBTITLE_PROBE_FORCED` | `true` | опц. | Проверять содержимое forced-дорожки и считать её полной, если она большая |
 | `SUBTITLE_FORCED_MIN_BYTES` | `8000` | опц. | Порог размера субтитра для проверки forced |
@@ -630,6 +631,19 @@ docker compose run --rm plex-native-audio report
 Если Plex скачал дорожку, но она не появилась в списке, подождите минуту и
 запустите скан ещё раз — приложение увидит её при следующем проходе.
 
+**В сканировании снова появляется тайтл только с forced-дорожкой.** Посмотрите
+примечание к строке:
+
+- `forced subtitle '...' looks like a real forced track (N cues, M bytes)` —
+  приложение прочитало дорожку, но реплик меньше порога. Если вы уверены, что
+  это полный перевод, уменьшите `SUBTITLE_FORCED_CUES_PER_MINUTE` или
+  `SUBTITLE_FORCED_MIN_CUES`;
+- `forced subtitle '...' could not be read from Plex` — Plex не отдал поток по
+  `key`/`id` (например, встроенная дорожка). В этом случае можно включить
+  `SUBTITLE_ACCEPT_FORCED_FALLBACK` или оставить как есть;
+- `Plex marks '...' as forced, but it looks like a full track` — дорожка
+  распознана как полная, повторно скачиваться не будет.
+
 ---
 
 ## Команды
@@ -669,7 +683,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             151 тест
+tests/             152 теста
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml

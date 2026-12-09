@@ -20,6 +20,8 @@ class ProbeResult:
     full: bool
     size: int = 0
     cues: int = 0
+    fetched: bool = False
+    key: str = ""
 
 
 def probe_forced_subtitles(
@@ -71,24 +73,42 @@ def probe_forced_subtitles(
                     continue
                 if not is_text_subtitle(stream):
                     continue
-                result = _probe_stream(plex, stream, min_bytes, min_cues, cache)
-                if not result.full:
-                    log.debug(
-                        "Forced subtitle for %s stays forced: %s bytes, %s cues",
-                        item.get("title") or item.get("ratingKey"),
-                        result.size,
-                        result.cues,
-                    )
-                    continue
-
-                stream["forced"] = 0
-                stream["_pna_full_subtitle"] = 1
                 label = (
                     stream.get("displayTitle")
                     or stream.get("title")
                     or stream.get("language")
                     or stream.get("key")
+                    or "-"
                 )
+                result = _probe_stream(plex, stream, min_bytes, min_cues, cache)
+                if not result.full:
+                    if not result.fetched:
+                        log.info(
+                            "Cannot inspect forced subtitle for %s: stream %s is not readable",
+                            item.get("title") or item.get("ratingKey"),
+                            result.key or "-",
+                        )
+                        notes.append(
+                            f"forced subtitle '{label}' could not be read from Plex"
+                        )
+                    else:
+                        log.info(
+                            "Forced subtitle for %s stays forced: %s bytes, %s cues"
+                            " (need %s cues or %s bytes)",
+                            item.get("title") or item.get("ratingKey"),
+                            result.size,
+                            result.cues,
+                            min_cues,
+                            min_bytes,
+                        )
+                        notes.append(
+                            f"forced subtitle '{label}' looks like a real forced "
+                            f"track ({result.cues} cues, {result.size} bytes)"
+                        )
+                    continue
+
+                stream["forced"] = 0
+                stream["_pna_full_subtitle"] = 1
                 note = (
                     f"Plex marks '{label}' as forced, but it looks like a full "
                     f"track ({result.size} bytes, {result.cues} cues)"
@@ -112,8 +132,12 @@ def _probe_stream(
     cache: dict[str, ProbeResult] | None,
 ) -> ProbeResult:
     key = str(stream.get("key") or "")
+    if not key and stream.get("id") is not None:
+        # Embedded streams often have no key, but Plex can still extract them
+        # by id.
+        key = f"/library/streams/{stream.get('id')}"
     if not key:
-        return ProbeResult(False)
+        return ProbeResult(False, key="")
 
     declared_size = to_int(stream.get("size"))
     codec = str(stream.get("codec") or stream.get("format") or "").lower()
@@ -123,10 +147,8 @@ def _probe_stream(
 
     data = plex.stream_bytes(key, codec)
     if not data:
-        log.debug(
-            "Cannot read forced subtitle stream %s; leaving it as forced", key
-        )
-        result = ProbeResult(False, declared_size, 0)
+        log.debug("Cannot read forced subtitle stream %s; leaving it as forced", key)
+        result = ProbeResult(False, declared_size, 0, fetched=False, key=key)
     else:
         text = prepare_subtitle_bytes(data, True)
         cues = _count_cues(text, codec)
@@ -137,7 +159,7 @@ def _probe_stream(
             full = min_cues > 0 and cues >= min_cues
         else:
             full = min_bytes > 0 and looks_valid and len(data) >= min_bytes
-        result = ProbeResult(full, len(data), cues)
+        result = ProbeResult(full, len(data), cues, fetched=True, key=key)
 
     if cache is not None:
         cache[cache_key] = result
