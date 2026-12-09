@@ -22,6 +22,21 @@ class ProbeResult:
     cues: int = 0
     fetched: bool = False
     key: str = ""
+    status: int | None = None
+
+
+_CODEC_EXTENSIONS = {
+    "subrip": ["srt"],
+    "srt": ["srt"],
+    "ass": ["ass"],
+    "ssa": ["ssa", "ass"],
+    "webvtt": ["vtt"],
+    "vtt": ["vtt"],
+    "mov_text": ["srt"],
+    "microdvd": ["sub"],
+    "sub": ["sub"],
+    "txt": ["txt"],
+}
 
 
 def probe_forced_subtitles(
@@ -88,8 +103,10 @@ def probe_forced_subtitles(
                             item.get("title") or item.get("ratingKey"),
                             result.key or "-",
                         )
+                        detail = f"HTTP {result.status}" if result.status else "no response"
                         notes.append(
-                            f"forced subtitle '{label}' could not be read from Plex"
+                            f"forced subtitle '{label}' could not be read from Plex "
+                            f"({detail}, {result.key or 'no stream key'})"
                         )
                     else:
                         log.info(
@@ -145,10 +162,14 @@ def _probe_stream(
     if cache is not None and cache_key in cache:
         return cache[cache_key]
 
-    data = plex.stream_bytes(key, codec)
+    extensions = _CODEC_EXTENSIONS.get(codec) or ([codec] if codec else [])
+    data = plex.stream_bytes(key, extensions)
+    status = getattr(plex, "last_stream_status", None)
     if not data:
         log.debug("Cannot read forced subtitle stream %s; leaving it as forced", key)
-        result = ProbeResult(False, declared_size, 0, fetched=False, key=key)
+        result = ProbeResult(
+            False, declared_size, 0, fetched=False, key=key, status=status
+        )
     else:
         text = prepare_subtitle_bytes(data, True)
         cues = _count_cues(text, codec)
@@ -159,7 +180,7 @@ def _probe_stream(
             full = min_cues > 0 and cues >= min_cues
         else:
             full = min_bytes > 0 and looks_valid and len(data) >= min_bytes
-        result = ProbeResult(full, len(data), cues, fetched=True, key=key)
+        result = ProbeResult(full, len(data), cues, fetched=True, key=key, status=status)
 
     if cache is not None:
         cache[cache_key] = result

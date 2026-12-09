@@ -91,7 +91,7 @@ def test_full_track_marked_forced_is_corrected():
     subtitle = item["Media"][0]["Part"][0]["Stream"][2]
     assert subtitle["forced"] == 0
     assert subtitle["_pna_full_subtitle"] == 1
-    assert plex.fetches == [("/library/streams/5", "srt")]
+    assert plex.fetches == [("/library/streams/5", ["srt"])]
     assert notes and "looks like a full track" in notes[0]
 
 
@@ -103,7 +103,7 @@ def test_probe_uses_stream_id_when_key_is_missing():
 
     notes = probe_forced_subtitles(item, plex, probe_cfg())
 
-    assert plex.fetches == [("/library/streams/5", "srt")]
+    assert plex.fetches == [("/library/streams/5", ["srt"])]
     assert notes
     assert subtitle["_pna_full_subtitle"] == 1
 
@@ -140,6 +140,19 @@ def test_html_error_page_is_not_treated_as_subtitle():
     subtitle = item["Media"][0]["Part"][0]["Stream"][2]
     assert subtitle["forced"] is True
     assert notes and "looks like a real forced track" in notes[0]
+
+
+def test_unreadable_embedded_stream_reports_http_status():
+    item = forced_item()
+    plex = ProbePlex(None)
+    plex.last_stream_status = 501
+
+    notes = probe_forced_subtitles(item, plex, probe_cfg())
+
+    assert notes
+    assert "could not be read from Plex" in notes[0]
+    assert "HTTP 501" in notes[0]
+    assert "/library/streams/5" in notes[0]
 
 
 def test_probe_can_be_disabled():

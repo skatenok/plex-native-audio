@@ -41,6 +41,9 @@ class PlexClient:
         self._session.verify = verify_ssl
         # Plex is local: never route it through HTTP_PROXY/HTTPS_PROXY/SOCKS5.
         self._session.trust_env = False
+        # Last HTTP status/path from stream_bytes(), used for diagnostics.
+        self.last_stream_status: int | None = None
+        self.last_stream_path: str | None = None
 
     # -- raw HTTP -------------------------------------------------------
     def _request(self, method: str, path: str, params: dict | None = None, **kwargs) -> requests.Response:
@@ -204,25 +207,36 @@ class PlexClient:
     def stream_bytes(
         self,
         stream_key: str,
-        extension: str | None = None,
+        extensions: str | list[str] | None = None,
         max_bytes: int = 2_000_000,
     ) -> bytes | None:
-        """Fetch a subtitle stream body (external/uploads/on-demand).
+        """Fetch a subtitle stream body (sidecar/uploaded/on-demand).
 
         Plex exposes sidecar and downloaded subtitles at
         ``/library/streams/<id>.<format>``; some builds also accept the key
-        without an extension. Returns None when the stream is not fetchable.
+        without an extension. Embedded streams usually answer 501 here.
+        Returns None when the stream is not fetchable.
         """
         key = str(stream_key or "").strip()
         if not key:
             return None
-        paths = [key]
-        ext = str(extension or "").lstrip(".").lower()
-        if ext:
+        if isinstance(extensions, str):
+            extensions = [extensions]
+        exts = [str(ext).lstrip(".").lower() for ext in (extensions or []) if ext]
+        paths: list[str] = []
+        for ext in exts:
             base, separator, query = key.partition("?")
-            if not base.lower().endswith("." + ext):
-                paths.insert(0, f"{base}.{ext}{separator}{query}")
+            if base.lower().endswith("." + ext):
+                candidate = key
+            else:
+                candidate = f"{base}.{ext}{separator}{query}"
+            if candidate not in paths:
+                paths.append(candidate)
+        if key not in paths:
+            paths.append(key)
 
+        self.last_stream_status = None
+        self.last_stream_path = None
         for path in paths:
             url = path if path.startswith(("http://", "https://")) else f"{self.base_url}{path}"
             try:
@@ -232,7 +246,12 @@ class PlexClient:
                     stream=True,
                     headers={"Accept": "*/*"},
                 ) as response:
+                    self.last_stream_status = response.status_code
+                    self.last_stream_path = path
                     if not response.ok:
+                        log.debug(
+                            "Plex stream %s returned HTTP %s", path, response.status_code
+                        )
                         continue
                     chunks: list[bytes] = []
                     total = 0

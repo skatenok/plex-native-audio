@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.32`
+- 📦 Теги: `latest`, `0.3.33`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
@@ -638,9 +638,14 @@ docker compose run --rm plex-native-audio report
   приложение прочитало дорожку, но реплик меньше порога. Если вы уверены, что
   это полный перевод, уменьшите `SUBTITLE_FORCED_CUES_PER_MINUTE` или
   `SUBTITLE_FORCED_MIN_CUES`;
-- `forced subtitle '...' could not be read from Plex` — Plex не отдал поток по
-  `key`/`id` (например, встроенная дорожка). В этом случае можно включить
-  `SUBTITLE_ACCEPT_FORCED_FALLBACK` или оставить как есть;
+- `forced subtitle '...' could not be read from Plex (HTTP 501, ...)` — Plex
+  отдаёт через `/library/streams` только **sidecar**-субтитры, а встроенные
+  (embedded) дорожки возвращают `501`. Варианты: включить
+  `SUBTITLE_ACCEPT_FORCED_FALLBACK=true`, вынести дорожку в отдельный `.ru.srt`
+  или снять forced-флаг в самом файле (`mkvpropedit`/`ffmpeg`);
+- `HTTP 403` — токен/права или reverse proxy; `HTTP 404` — неверный id/формат
+  или Plex не видит файл; `HTTP 502/504` — reverse proxy блокирует
+  `/library/streams`, попробуйте прямой адрес Plex;
 - `Plex marks '...' as forced, but it looks like a full track` — дорожка
   распознана как полная, повторно скачиваться не будет.
 
@@ -683,7 +688,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             152 теста
+tests/             153 теста
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml
