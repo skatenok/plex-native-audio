@@ -198,7 +198,7 @@ def _probe_stream(
         status = getattr(plex, "last_stream_status", status)
         source = "plex" if data else ""
     if not data and not is_external:
-        data = _extract_embedded(part, stream, cfg)
+        data = _extract_embedded(part, stream, cfg, plex)
         source = "ffmpeg" if data else ""
 
     if not data:
@@ -237,7 +237,12 @@ def _probe_stream(
     return result
 
 
-def _extract_embedded(part: dict, stream: dict, cfg: dict) -> bytes | None:
+def _extract_embedded(
+    part: dict,
+    stream: dict,
+    cfg: dict,
+    plex: PlexClient,
+) -> bytes | None:
     """Extract an embedded subtitle via ffmpeg (Plex answers 501 for these)."""
     if not to_bool(cfg["subtitles"].get("probe_embedded", True)):
         return None
@@ -245,20 +250,27 @@ def _extract_embedded(part: dict, stream: dict, cfg: dict) -> bytes | None:
     if index < 0:
         return None
     file_path = _media_path(part, cfg)
-    if not file_path:
-        return None
+    headers: str | None = None
+    source = file_path
+    if not source:
+        if not to_bool(cfg["subtitles"].get("probe_http_file", True)):
+            return None
+        source = _plex_file_url(part, plex)
+        if not source:
+            return None
+        headers = f"X-Plex-Token: {plex.token}\r\n"
+        log.debug("Extracting embedded subtitle via Plex HTTP: %s", source)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         log.info("ffmpeg is not installed; cannot extract embedded subtitles")
         return None
-    timeout = max(1, to_int(cfg["subtitles"].get("ffmpeg_timeout"), 30))
-    command = [
-        ffmpeg,
-        "-nostdin",
-        "-v",
-        "error",
+    timeout = max(1, to_int(cfg["subtitles"].get("ffmpeg_timeout"), 10))
+    command = [ffmpeg, "-nostdin", "-v", "error"]
+    if headers:
+        command += ["-headers", headers]
+    command += [
         "-i",
-        file_path,
+        source,
         "-map",
         f"0:{index}",
         "-c:s",
@@ -295,6 +307,15 @@ def _extract_embedded(part: dict, stream: dict, cfg: dict) -> bytes | None:
         )
         return None
     return process.stdout
+
+
+def _plex_file_url(part: dict, plex: PlexClient) -> str | None:
+    key = str(part.get("key") or "").strip()
+    if not key:
+        return None
+    if key.startswith(("http://", "https://")):
+        return key
+    return f"{plex.base_url}{key}"
 
 
 def _media_path(part: dict, cfg: dict) -> str | None:

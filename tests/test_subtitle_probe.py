@@ -186,6 +186,49 @@ def test_embedded_track_is_extracted_with_ffmpeg(tmp_path, monkeypatch):
     assert "0:5" in calls["command"]
 
 
+def test_embedded_track_can_be_read_from_plex_over_http(monkeypatch):
+    item = forced_item()
+    part = item["Media"][0]["Part"][0]
+    part["file"] = "T:/Serials/Show/episode.mkv"
+    part["key"] = "/library/parts/10/file.mkv"
+    subtitle = part["Stream"][2]
+    subtitle["location"] = "embedded"
+
+    class Plex:
+        base_url = "http://plex.local:32400"
+        token = "secret-token"
+        last_stream_status = 501
+
+        def stream_bytes(self, *args, **kwargs):
+            return None
+
+    plex = Plex()
+    monkeypatch.setattr(
+        "app.subtitle_probe.shutil.which",
+        lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else None,
+    )
+    calls = {}
+
+    class Result:
+        returncode = 0
+        stdout = srt(cues=200)
+        stderr = b""
+
+    def fake_run(command, **kwargs):
+        calls["command"] = command
+        return Result()
+
+    monkeypatch.setattr("app.subtitle_probe.subprocess.run", fake_run)
+
+    notes = probe_forced_subtitles(item, plex, probe_cfg())
+
+    assert notes and "looks like a full track" in notes[0]
+    command = calls["command"]
+    assert "http://plex.local:32400/library/parts/10/file.mkv" in command
+    assert "-headers" in command
+    assert any("X-Plex-Token: secret-token" in str(part) for part in command)
+
+
 def test_unreadable_embedded_stream_reports_http_status():
     item = forced_item()
     plex = ProbePlex(None)

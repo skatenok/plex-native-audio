@@ -34,6 +34,7 @@ def settings_fingerprint(cfg: dict) -> str:
                 "keep_selected_forced",
                 "probe_forced",
                 "probe_embedded",
+                "probe_http_file",
                 "stream_probe_timeout",
                 "ffmpeg_timeout",
                 "forced_min_bytes",

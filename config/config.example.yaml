@@ -55,6 +55,8 @@ subtitles:
   probe_forced: true
   # Plex returns 501 for embedded subtitles; extract them with ffmpeg
   probe_embedded: true
+  # If the media share is not mounted, read the file from Plex over HTTP.
+  probe_http_file: true
   # Plex can hang on embedded subtitle streams; keep the probe short.
   stream_probe_timeout: 4
   ffmpeg_timeout: 10
