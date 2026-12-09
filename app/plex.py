@@ -41,9 +41,6 @@ class PlexClient:
         self._session.verify = verify_ssl
         # Plex is local: never route it through HTTP_PROXY/HTTPS_PROXY/SOCKS5.
         self._session.trust_env = False
-        # Last HTTP status/path from stream_bytes(), used for diagnostics.
-        self.last_stream_status: int | None = None
-        self.last_stream_path: str | None = None
 
     # -- raw HTTP -------------------------------------------------------
     def _request(self, method: str, path: str, params: dict | None = None, **kwargs) -> requests.Response:
@@ -203,77 +200,6 @@ class PlexClient:
             params[key] = value
         path = f"/library/metadata/{rating_key}/subtitles"
         return self._json(self._request("PUT", path, params), path)
-
-    def stream_bytes(
-        self,
-        stream_key: str,
-        extensions: str | list[str] | None = None,
-        max_bytes: int = 2_000_000,
-        timeout: float | None = None,
-    ) -> bytes | None:
-        """Fetch a subtitle stream body (sidecar/uploaded/on-demand).
-
-        Plex exposes sidecar and downloaded subtitles at
-        ``/library/streams/<id>.<format>``; some builds also accept the key
-        without an extension. Embedded streams usually answer 501 here.
-        Returns None when the stream is not fetchable.
-        """
-        key = str(stream_key or "").strip()
-        if not key:
-            return None
-        if isinstance(extensions, str):
-            extensions = [extensions]
-        exts = [str(ext).lstrip(".").lower() for ext in (extensions or []) if ext]
-        paths: list[str] = []
-        for ext in exts:
-            base, separator, query = key.partition("?")
-            if base.lower().endswith("." + ext):
-                candidate = key
-            else:
-                candidate = f"{base}.{ext}{separator}{query}"
-            if candidate not in paths:
-                paths.append(candidate)
-        if key not in paths:
-            paths.append(key)
-
-        self.last_stream_status = None
-        self.last_stream_path = None
-        for path in paths:
-            url = path if path.startswith(("http://", "https://")) else f"{self.base_url}{path}"
-            try:
-                with self._session.get(
-                    url,
-                    timeout=timeout or self.timeout,
-                    stream=True,
-                    headers={"Accept": "*/*"},
-                ) as response:
-                    self.last_stream_status = response.status_code
-                    self.last_stream_path = path
-                    if not response.ok:
-                        log.debug(
-                            "Plex stream %s returned HTTP %s", path, response.status_code
-                        )
-                        # 501 means the stream is embedded, not a sidecar file;
-                        # other extensions will not help.
-                        if response.status_code in {403, 501}:
-                            return None
-                        continue
-                    chunks: list[bytes] = []
-                    total = 0
-                    for chunk in response.iter_content(65536):
-                        if not chunk:
-                            continue
-                        chunks.append(chunk)
-                        total += len(chunk)
-                        if total >= max_bytes:
-                            break
-                    return b"".join(chunks)
-            except requests.Timeout:
-                log.debug("Plex stream %s timed out", path)
-                return None
-            except requests.RequestException as exc:
-                log.debug("Cannot fetch Plex stream %s: %s", path, exc)
-        return None
 
     # -- helpers --------------------------------------------------------
     @staticmethod

@@ -25,7 +25,7 @@ FROM python:3.12-alpine
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-RUN apk add --no-cache ca-certificates tzdata su-exec ffmpeg \
+RUN apk add --no-cache ca-certificates tzdata su-exec \
     && addgroup -g 1000 app \
     && adduser -D -u 1000 -G app -h /home/app app
 

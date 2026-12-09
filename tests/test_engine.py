@@ -106,8 +106,6 @@ def test_process_is_idempotent():
     result = engine._process(item(subtitle_selected=True), Target(lang="ko", source="test"), apply=True)
     assert result.status == "ok"
     assert engine.plex.calls == []
-    # An item that already has the desired streams should not be re-scanned.
-    assert "100" in engine.state.processed
 
 
 def test_dry_run_does_not_change_anything():

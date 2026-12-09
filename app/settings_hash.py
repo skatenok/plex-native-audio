@@ -9,7 +9,7 @@ from .util import to_int
 
 # Bump this when track/subtitle selection rules change, so already processed
 # items are evaluated once with the new logic.
-SELECTION_RULES_VERSION = 3
+SELECTION_RULES_VERSION = 2
 
 
 def settings_fingerprint(cfg: dict) -> str:
@@ -32,14 +32,6 @@ def settings_fingerprint(cfg: dict) -> str:
                 "accept_forced_fallback",
                 "trust_unknown",
                 "keep_selected_forced",
-                "probe_forced",
-                "probe_embedded",
-                "probe_http_file",
-                "stream_probe_timeout",
-                "ffmpeg_timeout",
-                "forced_min_bytes",
-                "forced_min_cues",
-                "forced_cues_per_minute",
                 "plex_fallback",
                 "provider_priority",
                 "release_priority",

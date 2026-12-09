@@ -234,76 +234,6 @@ def language_name(code: str | None) -> str:
         return str(code).upper()
 
 
-# Plex often leaves languageCode/language empty ("Unknown") for sidecar
-# subtitles but keeps a human-readable title such as
-# "Русский Принудительно (SRT)" or "English (SDH)".
-_LANGUAGE_TITLE_HINTS = (
-    ("русск", "ru"),
-    ("russian", "ru"),
-    ("англ", "en"),
-    ("english", "en"),
-    ("украин", "uk"),
-    ("ukrainian", "uk"),
-    ("япон", "ja"),
-    ("japanese", "ja"),
-    ("日本語", "ja"),
-    ("корей", "ko"),
-    ("korean", "ko"),
-    ("한국어", "ko"),
-    ("китай", "zh"),
-    ("chinese", "zh"),
-    ("中文", "zh"),
-    ("немец", "de"),
-    ("german", "de"),
-    ("deutsch", "de"),
-    ("француз", "fr"),
-    ("french", "fr"),
-    ("français", "fr"),
-    ("испан", "es"),
-    ("spanish", "es"),
-    ("español", "es"),
-    ("итальян", "it"),
-    ("italian", "it"),
-    ("italiano", "it"),
-    ("польск", "pl"),
-    ("polish", "pl"),
-    ("турец", "tr"),
-    ("turkish", "tr"),
-    ("португал", "pt"),
-    ("portuguese", "pt"),
-    ("араб", "ar"),
-    ("arabic", "ar"),
-    ("хинди", "hi"),
-    ("hindi", "hi"),
-    ("тайск", "th"),
-    ("thai", "th"),
-    ("вьетнам", "vi"),
-    ("vietnamese", "vi"),
-    ("индонезий", "id"),
-    ("indonesian", "id"),
-)
-
-
-@lru_cache(maxsize=2048)
-def _language_from_title(value: str) -> str | None:
-    text = str(value).casefold()
-    for marker, code in _LANGUAGE_TITLE_HINTS:
-        if marker in text:
-            return code
-    for word in re.findall(r"[^\W\d_]{4,}", text, flags=re.UNICODE):
-        try:
-            language = pycountry.languages.lookup(word)
-        except LookupError:
-            continue
-        alpha2 = getattr(language, "alpha_2", None)
-        if alpha2:
-            return alpha2.lower()
-        alpha3 = getattr(language, "alpha_3", None)
-        if alpha3:
-            return alpha3.lower()
-    return None
-
-
 def stream_language(stream: dict) -> str | None:
     """Detect the language of a Plex stream, returning a canonical code."""
     for key in ("languageCode", "languageTag", "language"):
@@ -316,12 +246,6 @@ def stream_language(stream: dict) -> str | None:
         found = canonical(value)
         if found:
             return found
-    for key in ("title", "displayTitle", "extendedDisplayTitle"):
-        raw = stream.get(key)
-        if raw:
-            found = _language_from_title(str(raw))
-            if found:
-                return found
     return None
 
 

@@ -14,13 +14,12 @@ from .scanner import LibraryScanner
 from .settings_hash import fingerprint_item, settings_fingerprint
 from .state import State
 from .subtitle_manager import SubtitleManager
-from .subtitle_probe import probe_forced_subtitles
 from .track_applier import TrackApplier
 from .util import as_list, to_bool, to_int
 
 log = logging.getLogger(__name__)
 
-PROCESSED_STATUSES = {"applied", "downloaded+applied", "ok"}
+PROCESSED_STATUSES = {"applied", "downloaded+applied"}
 
 
 @dataclass
@@ -59,7 +58,6 @@ class Engine:
         self.fetch_details = cfg["scan"]["fetch_details"]
         self._settings_hash = settings_fingerprint(cfg)
         self.last_scan_skipped = 0
-        self._probe_cache: dict = {}
 
         self.applier = TrackApplier(cfg, plex)
         self.subtitles = SubtitleManager(cfg, plex, os_client, state)
@@ -80,7 +78,6 @@ class Engine:
         self.page_size = int(self.cfg["scan"]["page_size"])
         self.fetch_details = self.cfg["scan"]["fetch_details"]
         self._settings_hash = settings_fingerprint(self.cfg)
-        self._probe_cache.clear()
         self.scanner._settings_hash = self._settings_hash
         self.applier.subtitle_language = self.subtitle_language
         self.subtitles.subtitle_language = self.subtitle_language
@@ -161,12 +158,7 @@ class Engine:
                 rating_key=str(item.get("ratingKey") or ""),
             )
 
-        probe_notes = probe_forced_subtitles(
-            item, self.plex, self.cfg, self._probe_cache
-        )
         plan = build_plan(item, audio_target, self.cfg, title)
-        if probe_notes:
-            plan.notes.extend(probe_notes)
         downloaded = False
         if apply and plan.needs_subtitle and self.cfg["subtitles"]["download"]:
             item, plan, downloaded = self.subtitles.ensure_subtitles(item, plan, target)
@@ -183,9 +175,6 @@ class Engine:
         status, notes = self._status(plan, apply, changed, downloaded)
         notes = plan.notes + [note for note in notes if note not in plan.notes]
         changes = self.applier.describe_changes(item, plan, downloaded)
-        if plan.needs_subtitle and probe_notes:
-            # Surface why a forced-only subtitle was not accepted in the UI.
-            changes.extend(note for note in probe_notes if note not in changes)
         self._log_result(item, target, plan, status, audio_label, subtitle_label, applied_users, notes)
 
         for part in plan.parts:

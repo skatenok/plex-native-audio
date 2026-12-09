@@ -35,17 +35,6 @@ def test_env_overrides_yaml(tmp_path, monkeypatch):
     assert cfg["scan"]["ignore_labels"] == ["A", "B"]
 
 
-def test_plex_media_path_shortcut(tmp_path, monkeypatch):
-    config_file = tmp_path / "config.yaml"
-    config_file.write_text("{}\n", encoding="utf-8")
-    monkeypatch.setenv("PLEX_MEDIA_PATH", "/mnt/share/Serials")
-    cfg = load_config(str(config_file))
-
-    assert cfg["paths"]["mappings"] == [
-        {"from": "/mnt/share/Serials", "to": cfg["media_root"]}
-    ]
-
-
 def test_socks5_env_overrides(tmp_path, monkeypatch):
     config_file = tmp_path / "config.yaml"
     config_file.write_text("{}\n", encoding="utf-8")

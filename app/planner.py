@@ -51,9 +51,6 @@ def is_commentary(stream: dict) -> bool:
 
 
 def is_forced_subtitle(stream: dict) -> bool:
-    # Set by subtitle_probe when Plex mislabels a full track as forced.
-    if to_bool(stream.get("_pna_full_subtitle")):
-        return False
     if to_bool(stream.get("forced")):
         return True
     title = _stream_title(stream).casefold()

@@ -6,11 +6,11 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.38`
+- 📦 Теги: `latest`, `0.3.29`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
-Образ собран на Alpine Linux в два этапа. Внутри есть `ffmpeg` для проверки
-встроенных субтитров, поэтому локально образ занимает ~75 МБ.
+Образ собран на Alpine Linux в два этапа, занимает ~84 МБ локально и ~19 МБ
+в сжатом виде в Docker Hub.
 
 ## Возможности
 
@@ -386,21 +386,6 @@ language:
   (`subtitles.trust_unknown: true`);
 - если выбранная дорожка помечена `forced`, но на самом деле полная, она
   сохраняется (`subtitles.keep_selected_forced: true`);
-- если в нужном языке есть только «forced»-дорожка, приложение может проверить
-  её содержимое: скачивает поток из Plex и считает число реплик (с учётом
-  длительности эпизода) и размер. Если реплик достаточно (по умолчанию
-  ≥ 40 и не меньше ~4 в минуту), дорожка считается полным переводом, даже если
-  Plex пометил её forced; размер используется, когда реплики посчитать не
-  удалось. Для **встроенных** дорожек Plex отдаёт `HTTP 501`, поэтому
-  приложение извлекает их из самого файла через `ffmpeg` (нужен доступ к медиа
-  через `MEDIA_PATH`/`paths.mappings`). Если шара не смонтирована, приложение
-  может прочитать оригинальный файл из Plex по HTTP
-  (`subtitles.probe_http_file`) — Plex должен поддерживать range-запросы.
-  Запрос к Plex ограничен `subtitles.stream_probe_timeout` (по умолчанию
-  4 секунды), чтобы скан не зависал на встроенных дорожках. Отключается через
-  `subtitles.probe_forced: false`, пороги задаются
-  `subtitles.forced_min_bytes`, `subtitles.forced_min_cues` и
-  `subtitles.forced_cues_per_minute`;
 - если подходящих нет — поиск и скачивание на OpenSubtitles;
 - повторный поиск для одного тайтла ограничен кулдауном OpenSubtitles
   (`subtitles.cooldown_days`, по умолчанию 7 дней; `0` — без ограничения);
@@ -487,16 +472,7 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `SUBTITLE_MODE` | `always` | опц. | `always` / `foreign_only` |
 | `SUBTITLE_DOWNLOAD` | `true` | опц. | Скачивать отсутствующие субтитры |
 | `SUBTITLE_TRUST_UNKNOWN` | `true` | опц. | Доверять субтитрам Unknown |
-| `SUBTITLE_ACCEPT_FORCED_FALLBACK` | `false` | опц. | Брать forced, если полного перевода нет |
 | `SUBTITLE_KEEP_SELECTED_FORCED` | `true` | опц. | Не заменять выбранную forced-дорожку |
-| `SUBTITLE_PROBE_FORCED` | `true` | опц. | Проверять содержимое forced-дорожки и считать её полной, если она большая |
-| `SUBTITLE_PROBE_EMBEDDED` | `true` | опц. | Извлекать встроенные дорожки через ffmpeg |
-| `SUBTITLE_PROBE_HTTP_FILE` | `true` | опц. | Если медиа не смонтировано, читать файл из Plex по HTTP |
-| `SUBTITLE_STREAM_PROBE_TIMEOUT` | `4` | опц. | Таймаут запроса потока из Plex, секунд |
-| `SUBTITLE_FFMPEG_TIMEOUT` | `10` | опц. | Таймаут извлечения встроенного субтитра, секунд |
-| `SUBTITLE_FORCED_MIN_BYTES` | `8000` | опц. | Порог размера субтитра для проверки forced |
-| `SUBTITLE_FORCED_MIN_CUES` | `40` | опц. | Минимальное число реплик для проверки forced |
-| `SUBTITLE_FORCED_CUES_PER_MINUTE` | `4` | опц. | Сколько реплик в минуту считать признаком полного перевода |
 | `SUBTITLE_PROVIDER_PRIORITY` | `opensubtitles,plex` | опц. | Порядок источников субтитров |
 | `SUBTITLE_RELEASE_PRIORITY` | — | опц. | Приоритетные слова релиза/провайдера |
 | `SUBTITLE_MATCH_RELEASE` | `true` | опц. | Сравнивать релиз с именем файла |
@@ -515,7 +491,6 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `PUID` / `PGID` | `1000` / `1000` | опц. | uid/gid процесса |
 | `CONFIG_DIR` | `./config` | опц. | Хост-папка для `/config` в compose |
 | `MEDIA_PATH` | `./media` | опц. | Хост-путь к медиатеке для `/media` |
-| `PLEX_MEDIA_PATH` | — | опц. | Путь, как его видит Plex; маппится на `MEDIA_ROOT` (`/media`) |
 | `DOCKERHUB_USER` / `TAG` | `skatenok` / `latest` | опц. | Имя образа для compose |
 | `FORCE_IPV4` | `false` | опц. | Только IPv4 для внешних запросов |
 | `SOCKS5_PROXY` | — | опц. | SOCKS5 только для TMDB/OpenSubtitles |
@@ -552,14 +527,6 @@ Plex хранит выбор по аккаунту и GUID тайтла. Ток�
 | `subtitles.download` | `true` | Скачивать отсутствующие |
 | `subtitles.trust_unknown` | `true` | Доверять Unknown |
 | `subtitles.keep_selected_forced` | `true` | Не заменять уже выбранную forced-дорожку |
-| `subtitles.probe_forced` | `true` | Проверять размер/число реплик у forced-дорожки |
-| `subtitles.probe_embedded` | `true` | Извлекать встроенные дорожки через ffmpeg |
-| `subtitles.probe_http_file` | `true` | Читать файл из Plex по HTTP, если нет доступа к шаре |
-| `subtitles.stream_probe_timeout` | `4` | Таймаут запроса потока из Plex, секунд |
-| `subtitles.ffmpeg_timeout` | `10` | Таймаут ffmpeg, секунд |
-| `subtitles.forced_min_bytes` | `8000` | Порог размера, байт |
-| `subtitles.forced_min_cues` | `40` | Минимальное число реплик |
-| `subtitles.forced_cues_per_minute` | `4` | Реплик в минуту для полного перевода |
 | `subtitles.provider_priority` | `[opensubtitles, plex]` | Порядок источников субтитров |
 | `subtitles.release_priority` | `[]` | Приоритетные слова релиза/провайдера |
 | `subtitles.match_release` | `true` | Сравнивать релиз с именем файла |
@@ -647,37 +614,6 @@ docker compose run --rm plex-native-audio report
 Если Plex скачал дорожку, но она не появилась в списке, подождите минуту и
 запустите скан ещё раз — приложение увидит её при следующем проходе.
 
-Разобрать один тайтл:
-
-```bash
-docker compose exec plex-native-audio python -m app subtitle-debug --rating-key 12345
-```
-
-`ratingKey` — это id тайтла из адреса Plex Web
-(`...details?key=/library/metadata/12345`), а не id потока
-`/library/streams/407023` из лога.
-
-**В сканировании снова появляется тайтл только с forced-дорожкой.** Посмотрите
-примечание к строке:
-
-- `forced subtitle '...' looks like a real forced track (N cues, M bytes)` —
-  приложение прочитало дорожку, но реплик меньше порога. Если вы уверены, что
-  это полный перевод, уменьшите `SUBTITLE_FORCED_CUES_PER_MINUTE` или
-  `SUBTITLE_FORCED_MIN_CUES`;
-- `forced subtitle '...' could not be read from Plex (HTTP 501, ...)` — Plex
-  отдаёт через `/library/streams` только **sidecar**-субтитры, а встроенные
-  (embedded) дорожки возвращают `501`. Приложение пытается извлечь такую
-  дорожку через `ffmpeg`: сначала из файла внутри контейнера
-  (`MEDIA_PATH`/`paths.mappings`), затем по HTTP из Plex
-  (`subtitles.probe_http_file`). Если извлечь не удалось, можно включить
-  `SUBTITLE_ACCEPT_FORCED_FALLBACK=true`, вынести дорожку в отдельный
-  `.ru.srt` или снять forced-флаг в файле (`mkvpropedit`/`ffmpeg`);
-- `HTTP 403` — токен/права или reverse proxy; `HTTP 404` — неверный id/формат
-  или Plex не видит файл; `HTTP 502/504` — reverse proxy блокирует
-  `/library/streams`, попробуйте прямой адрес Plex;
-- `Plex marks '...' as forced, but it looks like a full track` — дорожка
-  распознана как полная, повторно скачиваться не будет.
-
 ---
 
 ## Команды
@@ -689,7 +625,6 @@ python -m app daemon [--once]        # периодические сканы + �
 python -m app webui                  # только веб-интерфейс
 python -m app proxy-test             # проверка SOCKS5
 python -m app report [--limit N]     # последние решения из SQLite
-python -m app subtitle-debug --rating-key 12345  # разбор субтитров одного тайтла
 ```
 
 Полезные флаги: `--config path\to\config.yaml`, `--verbose`.
@@ -718,7 +653,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             157 тестов
+tests/             141 тест
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml

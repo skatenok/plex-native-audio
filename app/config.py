@@ -77,23 +77,6 @@ DEFAULTS: dict[str, Any] = {
         # Plex sometimes marks a full external SRT as "forced"; keep an
         # already selected forced track instead of downloading a duplicate.
         "keep_selected_forced": True,
-        # Plex also labels full sidecar subtitles as "forced" when the file
-        # name contains ".forced." or when the embedded flag is wrong. Fetch
-        # such tracks and treat them as full when they have enough content.
-        "probe_forced": True,
-        # Embedded subtitles cannot be fetched via /library/streams (HTTP 501).
-        # Extract them from the media file with ffmpeg when it is available.
-        "probe_embedded": True,
-        # If the media share is not mounted in the container, ffmpeg can read
-        # the original file from Plex over HTTP (range requests required).
-        "probe_http_file": True,
-        # Plex may hang instead of returning 501 for embedded subtitles, so
-        # keep the probe request short and fall back to ffmpeg quickly.
-        "stream_probe_timeout": 4,
-        "ffmpeg_timeout": 10,
-        "forced_min_bytes": 8000,
-        "forced_min_cues": 40,
-        "forced_cues_per_minute": 4,
         # Order in which subtitle sources are tried.
         "provider_priority": ["opensubtitles", "plex"],
         # Explicit release/provider priority (e.g. Crunchyroll, SubsPlease).
@@ -229,16 +212,7 @@ ENV_OVERRIDES: dict[str, tuple[str, Any]] = {
     "SUBTITLE_MODE": ("subtitles.mode", str),
     "SUBTITLE_DOWNLOAD": ("subtitles.download", _as_bool),
     "SUBTITLE_TRUST_UNKNOWN": ("subtitles.trust_unknown", _as_bool),
-    "SUBTITLE_ACCEPT_FORCED_FALLBACK": ("subtitles.accept_forced_fallback", _as_bool),
     "SUBTITLE_KEEP_SELECTED_FORCED": ("subtitles.keep_selected_forced", _as_bool),
-    "SUBTITLE_PROBE_FORCED": ("subtitles.probe_forced", _as_bool),
-    "SUBTITLE_PROBE_EMBEDDED": ("subtitles.probe_embedded", _as_bool),
-    "SUBTITLE_PROBE_HTTP_FILE": ("subtitles.probe_http_file", _as_bool),
-    "SUBTITLE_STREAM_PROBE_TIMEOUT": ("subtitles.stream_probe_timeout", int),
-    "SUBTITLE_FFMPEG_TIMEOUT": ("subtitles.ffmpeg_timeout", int),
-    "SUBTITLE_FORCED_MIN_BYTES": ("subtitles.forced_min_bytes", int),
-    "SUBTITLE_FORCED_MIN_CUES": ("subtitles.forced_min_cues", int),
-    "SUBTITLE_FORCED_CUES_PER_MINUTE": ("subtitles.forced_cues_per_minute", int),
     "SUBTITLE_PROVIDER_PRIORITY": ("subtitles.provider_priority", _as_csv),
     "SUBTITLE_RELEASE_PRIORITY": ("subtitles.release_priority", _as_csv),
     "SUBTITLE_MATCH_RELEASE": ("subtitles.match_release", _as_bool),
@@ -333,17 +307,6 @@ def load_config(explicit: str | None = None) -> dict:
             raise ValueError(f"Invalid value for {env_name}: {raw!r} ({exc})") from exc
         _set(cfg, dotted, value)
 
-    # Single-mapping shortcut for common Docker setups: Plex sees the library
-    # at PLEX_MEDIA_PATH, while the container mounts it at MEDIA_ROOT (/media).
-    plex_media_path = os.environ.get("PLEX_MEDIA_PATH", "").strip()
-    if plex_media_path and not cfg["paths"].get("mappings"):
-        cfg["paths"]["mappings"] = [
-            {
-                "from": plex_media_path,
-                "to": str(cfg.get("media_root") or "/media"),
-            }
-        ]
-
     cfg = _expand(cfg)
 
     # Running from source outside a container should use ./config, while the
@@ -416,18 +379,6 @@ def validate_config(cfg: dict) -> list[str]:
             problems.append("ERROR: subtitles.cooldown_days must be 0 or greater")
     except (TypeError, ValueError):
         problems.append("ERROR: subtitles.cooldown_days must be an integer")
-    for key in (
-        "forced_min_bytes",
-        "forced_min_cues",
-        "forced_cues_per_minute",
-        "stream_probe_timeout",
-        "ffmpeg_timeout",
-    ):
-        try:
-            if int(subs.get(key, 0)) < 0:
-                problems.append(f"ERROR: subtitles.{key} must be 0 or greater")
-        except (TypeError, ValueError):
-            problems.append(f"ERROR: subtitles.{key} must be an integer")
 
     providers = subs.get("provider_priority") or ["opensubtitles", "plex"]
     if not isinstance(providers, list) or any(
