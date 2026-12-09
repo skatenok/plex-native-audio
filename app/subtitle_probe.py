@@ -249,7 +249,7 @@ def _extract_embedded(part: dict, stream: dict, cfg: dict) -> bytes | None:
         return None
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        log.debug("ffmpeg is not installed; cannot extract embedded subtitles")
+        log.info("ffmpeg is not installed; cannot extract embedded subtitles")
         return None
     timeout = max(1, to_int(cfg["subtitles"].get("ffmpeg_timeout"), 30))
     command = [
@@ -274,16 +274,24 @@ def _extract_embedded(part: dict, stream: dict, cfg: dict) -> bytes | None:
             timeout=timeout,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        log.debug("ffmpeg failed for %s stream %s: %s", file_path, index, exc)
+    except subprocess.TimeoutExpired:
+        log.info(
+            "ffmpeg timed out after %ss extracting %s stream %s",
+            timeout,
+            file_path,
+            index,
+        )
+        return None
+    except OSError as exc:
+        log.info("ffmpeg failed for %s stream %s: %s", file_path, index, exc)
         return None
     if process.returncode != 0 or not process.stdout:
         stderr = (process.stderr or b"").decode("utf-8", "replace").strip()
-        log.debug(
+        log.info(
             "ffmpeg could not extract %s stream %s: %s",
             file_path,
             index,
-            stderr[:300],
+            stderr[:300] or f"exit code {process.returncode}",
         )
         return None
     return process.stdout
@@ -309,8 +317,9 @@ def _media_path(part: dict, cfg: dict) -> str | None:
                 log.debug("Resolved media path by suffix: %s -> %s", raw, candidate)
                 return str(candidate)
 
-    log.debug(
-        "Media file for subtitle probe is not accessible: %s (check MEDIA_PATH/paths.mappings)",
+    log.info(
+        "Media file for subtitle probe is not accessible: %s"
+        " (check MEDIA_PATH/paths.mappings)",
         mapped or raw,
     )
     return None

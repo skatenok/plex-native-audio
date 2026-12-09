@@ -429,6 +429,60 @@ def cmd_proxy_test(cfg: dict, args: argparse.Namespace) -> int:
     return 0 if failures == 0 else 1
 
 
+def cmd_subtitle_debug(cfg: dict, args: argparse.Namespace) -> int:
+    from .languages import stream_language
+    from .planner import is_forced_subtitle
+    from .subtitle_probe import _media_path, probe_forced_subtitles
+    from .util import as_list, to_int
+
+    plex = PlexClient(
+        url=cfg["plex"]["url"],
+        token=cfg["plex"]["token"],
+        verify_ssl=bool(cfg["plex"]["verify_ssl"]),
+        timeout=int(cfg["plex"]["timeout"]),
+    )
+    item = plex.item(args.rating_key)
+    print(f"Title: {item.get('grandparentTitle') or item.get('title') or ''}")
+    print(f"Episode: {item.get('title') or ''}")
+    print(f"Rating key: {item.get('ratingKey')}")
+    print(f"Duration: {to_int(item.get('duration'))} ms")
+
+    for media_index, media in enumerate(as_list(item.get("Media")), start=1):
+        for part in as_list(media.get("Part")):
+            print(f"\nMedia {media_index}, part {part.get('id')}: {part.get('file')}")
+            container_path = _media_path(part, cfg)
+            print(f"  container path: {container_path or 'NOT ACCESSIBLE'}")
+            subtitles = [
+                stream
+                for stream in as_list(part.get("Stream"))
+                if to_int(stream.get("streamType")) == 3
+            ]
+            if not subtitles:
+                print("  (no subtitle streams)")
+            for stream in subtitles:
+                print(
+                    "  subtitle"
+                    f" id={stream.get('id')}"
+                    f" index={stream.get('index')}"
+                    f" codec={stream.get('codec') or stream.get('format')}"
+                    f" lang={stream_language(stream)}"
+                    f" forced={bool(is_forced_subtitle(stream))}"
+                    f" selected={bool(stream.get('selected'))}"
+                    f" location={stream.get('location') or '-'}"
+                    f" key={stream.get('key') or '-'}"
+                    f" title={stream.get('displayTitle') or stream.get('title') or '-'}"
+                )
+
+    print("\nProbe result:")
+    notes = probe_forced_subtitles(item, plex, cfg, {})
+    if notes:
+        for note in notes:
+            print(f"  {note}")
+    else:
+        print("  no forced-only tracks needed correction")
+    return 0
+
+
 def cmd_webui(cfg: dict, args: argparse.Namespace) -> int:
     engine, _plex, state = build_engine(cfg)
     webui = WebUI(cfg, engine, state)
@@ -477,6 +531,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("webui", help="Only run the web interface")
 
+    subtitle_debug = subparsers.add_parser(
+        "subtitle-debug",
+        help="Inspect subtitle streams and forced-track detection for one item",
+    )
+    subtitle_debug.add_argument("--rating-key", required=True, help="Plex ratingKey")
+
     proxy_test = subparsers.add_parser("proxy-test", help="Check SOCKS5 connectivity to TMDB/OpenSubtitles")
     proxy_test.add_argument("--timeout", type=float, default=10.0)
 
@@ -518,6 +578,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_daemon(cfg, args)
         if args.command == "webui":
             return cmd_webui(cfg, args)
+        if args.command == "subtitle-debug":
+            return cmd_subtitle_debug(cfg, args)
         if args.command == "proxy-test":
             return cmd_proxy_test(cfg, args)
     except (PlexError, TmdbError, OpenSubtitlesError, StateError) as exc:

@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.35`
+- 📦 Теги: `latest`, `0.3.36`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа. Внутри есть `ffmpeg` для проверки
@@ -642,6 +642,16 @@ docker compose run --rm plex-native-audio report
 Если Plex скачал дорожку, но она не появилась в списке, подождите минуту и
 запустите скан ещё раз — приложение увидит её при следующем проходе.
 
+Разобрать один тайтл:
+
+```bash
+docker compose exec plex-native-audio python -m app subtitle-debug --rating-key 12345
+```
+
+`ratingKey` — это id тайтла из адреса Plex Web
+(`...details?key=/library/metadata/12345`), а не id потока
+`/library/streams/407023` из лога.
+
 **В сканировании снова появляется тайтл только с forced-дорожкой.** Посмотрите
 примечание к строке:
 
@@ -674,6 +684,7 @@ python -m app daemon [--once]        # периодические сканы + �
 python -m app webui                  # только веб-интерфейс
 python -m app proxy-test             # проверка SOCKS5
 python -m app report [--limit N]     # последние решения из SQLite
+python -m app subtitle-debug --rating-key 12345  # разбор субтитров одного тайтла
 ```
 
 Полезные флаги: `--config path\to\config.yaml`, `--verbose`.
@@ -702,7 +713,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             154 теста
+tests/             155 тестов
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml
