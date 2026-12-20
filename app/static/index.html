@@ -98,6 +98,11 @@
     background: rgba(79,140,255,.15); color: var(--accent); font-size: 12px;
   }
   .badge.ok { background: rgba(53,194,122,.15); color: var(--ok); }
+  .badge.warn { background: rgba(224,162,60,.15); color: var(--warn); }
+  .badge.err { background: rgba(224,90,90,.15); color: var(--err); }
+  .check-btn { margin-top: 6px; }
+  button.danger { border-color: rgba(224,90,90,.55); color: var(--err); }
+  button.danger:hover { border-color: var(--err); background: rgba(224,90,90,.08); }
   .status { font-size: 13px; color: var(--muted); }
   .status.running { color: var(--warn); }
   .status.error { color: var(--err); }
@@ -317,6 +322,15 @@
       <button id="save" type="button">Сохранить настройки</button>
     </div>
     <p id="saveMsg" class="msg"></p>
+
+    <h3>Сброс меток</h3>
+    <p class="hint">Сброс требует двойного подтверждения. После сброса меток исключений запустите скан заново.</p>
+    <p id="resetInfo" class="hint"></p>
+    <div class="actions">
+      <button id="resetExcluded" class="secondary danger" type="button">Сбросить метки «Исключить»</button>
+      <button id="resetChecks" class="secondary danger" type="button">Сбросить метки проверки субтитров</button>
+    </div>
+    <p id="resetMsg" class="msg"></p>
   </section>
 
   <footer>
@@ -549,6 +563,50 @@ function makeExcludeCell(item, settings, task) {
   return cell;
 }
 
+function appendForcedMark(cell, item, settings, task) {
+  if (!settings.keep_selected_forced && item.has_forced && !item.forced_check) {
+    const badge = document.createElement("span");
+    badge.className = "badge warn";
+    badge.textContent = "есть forced";
+    cell.appendChild(badge);
+  }
+  if (item.forced_check === "full") {
+    const badge = document.createElement("span");
+    badge.className = "badge ok";
+    badge.textContent = "полный (помечен forced)";
+    badge.title = item.forced_check_detail || "";
+    cell.appendChild(badge);
+  } else if (item.forced_check === "forced") {
+    const badge = document.createElement("span");
+    badge.className = "badge warn";
+    badge.textContent = "forced (проверено)";
+    badge.title = item.forced_check_detail || "";
+    cell.appendChild(badge);
+  } else if (item.forced_check === "error") {
+    const badge = document.createElement("span");
+    badge.className = "badge err";
+    badge.textContent = "ошибка проверки";
+    badge.title = item.forced_check_detail || "";
+    cell.appendChild(badge);
+  }
+  if (
+    !settings.keep_selected_forced &&
+    item.has_forced &&
+    (!item.forced_check || item.forced_check === "error")
+  ) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary tiny check-btn";
+    button.textContent = item.forced_check === "error" ? "Повторить" : "Проверить";
+    button.disabled = !!task.running;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      checkSubtitles([item.rating_key]);
+    });
+    cell.appendChild(button);
+  }
+}
+
 function makeItemRow(item, settings, task, indented) {
   const tr = document.createElement("tr");
   if (indented) tr.className = "episode-row";
@@ -572,6 +630,7 @@ function makeItemRow(item, settings, task, indented) {
     badge.textContent = "применено";
     changesCell.appendChild(badge);
   }
+  appendForcedMark(changesCell, item, settings, task);
 
   tr.append(
     makePickCell(item, settings, task),
@@ -652,6 +711,29 @@ function makeGroupHeader(group, settings, task, pending) {
     }
     changesCell.appendChild(list);
   }
+  if (!settings.keep_selected_forced) {
+    const checkable = group.items.filter(
+      (item) => item.has_forced && (!item.forced_check || item.forced_check === "error")
+    );
+    if (group.items.some((item) => item.has_forced)) {
+      const badge = document.createElement("span");
+      badge.className = "badge warn";
+      badge.textContent = "есть forced";
+      changesCell.appendChild(badge);
+    }
+    if (checkable.length) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary tiny check-btn";
+      button.textContent = `Проверить (${checkable.length})`;
+      button.disabled = !!task.running;
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        checkSubtitles(checkable.map((item) => item.rating_key));
+      });
+      changesCell.appendChild(button);
+    }
+  }
 
   const excludeCell = document.createElement("td");
   excludeCell.className = "exclude";
@@ -680,7 +762,7 @@ function makeGroupHeader(group, settings, task, pending) {
 
   row.append(pickCell, titleCell, changesCell, excludeCell);
   row.addEventListener("click", (event) => {
-    if (event.target.closest(".pick, .exclude")) return;
+    if (event.target.closest(".pick, .exclude, .check-btn")) return;
     if (expanded) expandedGroups.delete(group.key);
     else expandedGroups.add(group.key);
     rerenderPending();
@@ -742,6 +824,8 @@ function renderPending(pending, settings, task) {
 
   el("scan").disabled = !!task.running;
   el("save").disabled = !!task.running;
+  el("resetExcluded").disabled = !!task.running;
+  el("resetChecks").disabled = !!task.running;
   updateApplyButton(settings, pending, task);
 
   let hint = "Нажмите «Сканировать сейчас», чтобы построить список. Уже обработанные тайтлы повторно не сканируются.";
@@ -815,7 +899,11 @@ function renderApplyErrors(lastApply, task) {
 
 function renderTask(task) {
   if (task.running) {
-    const label = task.action === "apply" ? "Применение" : "Сканирование";
+    const label = task.action === "apply"
+      ? "Применение"
+      : task.action === "check"
+        ? "Проверка субтитров"
+        : "Сканирование";
     const progress = task.total ? ` ${task.progress}/${task.total}` : "";
     setStatus(`${label}${progress}…`, "running");
     return;
@@ -858,6 +946,10 @@ function renderState(state) {
       `исключено: ${state.last_apply.skipped || 0}, ошибок: ${state.last_apply.failed}`
     );
   }
+  const resetInfo = [];
+  if (state.excluded_count) resetInfo.push(`исключено: ${state.excluded_count}`);
+  if (state.subtitle_checks_count) resetInfo.push(`проверено субтитров: ${state.subtitle_checks_count}`);
+  el("resetInfo").textContent = resetInfo.join(" · ");
   parts.push("v" + state.version);
   el("meta").textContent = parts.join(" · ");
 }
@@ -950,6 +1042,58 @@ async function applyChanges() {
   }
 }
 
+async function checkSubtitles(keys) {
+  if (!keys || !keys.length) return;
+  try {
+    await api("/api/check-subtitles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keys })
+    });
+    await load();
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+}
+
+const resetTimers = {};
+function armReset(buttonId, endpoint, label) {
+  const button = el(buttonId);
+  if (button.dataset.armed === "1") {
+    clearTimeout(resetTimers[buttonId]);
+    button.dataset.armed = "0";
+    button.textContent = label;
+    button.disabled = true;
+    const message = el("resetMsg");
+    message.className = "msg";
+    message.textContent = "Сброс…";
+    api(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    })
+      .then((result) => {
+        message.textContent = `Сброшено меток: ${result.cleared}`;
+        return load();
+      })
+      .catch((error) => {
+        message.className = "msg error";
+        message.textContent = error.message;
+      })
+      .finally(() => {
+        button.disabled = false;
+      });
+    return;
+  }
+  button.dataset.armed = "1";
+  button.textContent = "Нажмите ещё раз для подтверждения";
+  clearTimeout(resetTimers[buttonId]);
+  resetTimers[buttonId] = setTimeout(() => {
+    button.dataset.armed = "0";
+    button.textContent = label;
+  }, 5000);
+}
+
 async function refreshState() {
   await load();
   if (!appState || !appState.task || !appState.task.running) {
@@ -993,6 +1137,12 @@ document.addEventListener("DOMContentLoaded", () => {
   el("scan").addEventListener("click", startScan);
   el("refresh").addEventListener("click", refreshState);
   el("apply").addEventListener("click", applyChanges);
+  el("resetExcluded").addEventListener("click", () =>
+    armReset("resetExcluded", "/api/reset-excluded", "Сбросить метки «Исключить»")
+  );
+  el("resetChecks").addEventListener("click", () =>
+    armReset("resetChecks", "/api/reset-subtitle-checks", "Сбросить метки проверки субтитров")
+  );
   el("selectAll").addEventListener("change", () => {
     if (!appState) return;
     const pending = appState.pending || [];

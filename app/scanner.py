@@ -151,8 +151,7 @@ class LibraryScanner:
         rating_key = str(item.get("ratingKey") or "")
         if not rating_key:
             return False
-        fingerprints = {
-            fingerprint_item(item, self._settings_hash),
-            f"{self._settings_hash}:ignored",
-        }
+        if self.state.is_excluded(rating_key):
+            return True
+        fingerprints = {fingerprint_item(item, self._settings_hash)}
         return self.state.is_processed_any(rating_key, fingerprints)

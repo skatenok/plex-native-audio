@@ -8,7 +8,13 @@ from dataclasses import dataclass, field
 
 from .languages import canonical, stream_language
 from .metadata import Target, TargetResolver, plex_title
-from .planner import ItemPlan, build_plan, describe_stream
+from .planner import (
+    ItemPlan,
+    build_plan,
+    describe_stream,
+    item_has_forced_subtitle,
+    mark_forced_as_full,
+)
 from .plex import PlexClient, PlexError
 from .scanner import LibraryScanner
 from .settings_hash import fingerprint_item, settings_fingerprint
@@ -36,6 +42,9 @@ class ItemResult:
     show_title: str = ""
     season: int = 0
     episode: int = 0
+    has_forced: bool = False
+    forced_check: str = ""
+    forced_check_detail: str = ""
 
 
 class Engine:
@@ -158,6 +167,18 @@ class Engine:
                 rating_key=str(item.get("ratingKey") or ""),
             )
 
+        rating_key = str(item.get("ratingKey") or "")
+        check = (
+            self.state.get_subtitle_check(rating_key)
+            if rating_key and hasattr(self.state, "get_subtitle_check")
+            else None
+        )
+        had_forced = item_has_forced_subtitle(item, self.subtitle_language)
+        if check and check.get("result") == "full":
+            # A previous manual check proved this forced track is a full
+            # translation; keep the mark across settings changes and rescans.
+            mark_forced_as_full(item, self.subtitle_language)
+
         plan = build_plan(item, audio_target, self.cfg, title)
         downloaded = False
         if apply and plan.needs_subtitle and self.cfg["subtitles"]["download"]:
@@ -208,6 +229,9 @@ class Engine:
             show_title=str(item.get("grandparentTitle") or "") if is_episode else "",
             season=to_int(item.get("parentIndex")) if is_episode else 0,
             episode=to_int(item.get("index")) if is_episode else 0,
+            has_forced=bool(had_forced),
+            forced_check=str(check.get("result") or "") if check else "",
+            forced_check_detail=str(check.get("detail") or "") if check else "",
         )
 
     def _status(self, plan: ItemPlan, apply: bool, changed: bool, downloaded: bool) -> tuple[str, list[str]]:
@@ -248,14 +272,13 @@ class Engine:
         return self.scanner.is_processed(item)
 
     def mark_ignored(self, rating_keys: list[str]) -> int:
-        """Remember titles the user explicitly unchecked, so they are skipped."""
-        ignored_fingerprint = f"{self._settings_hash}:ignored"
+        """Remember titles the user explicitly excluded, across settings."""
         count = 0
         for rating_key in rating_keys:
             key = str(rating_key or "").strip()
             if not key:
                 continue
-            self.state.mark_processed(key, ignored_fingerprint, "ignored")
+            self.state.mark_excluded(key)
             count += 1
         return count
 

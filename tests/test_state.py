@@ -24,6 +24,49 @@ def test_subtitle_cooldown_can_be_disabled(tmp_path):
         state.close()
 
 
+def test_exclusions_are_persistent(tmp_path):
+    state = State(tmp_path / "state.db")
+    try:
+        state.mark_excluded("100")
+        assert state.is_excluded("100") is True
+        assert state.excluded_count() == 1
+        assert state.clear_excluded() == 1
+        assert state.is_excluded("100") is False
+        assert state.excluded_count() == 0
+    finally:
+        state.close()
+
+
+def test_subtitle_checks_are_stored_and_cleared(tmp_path):
+    state = State(tmp_path / "state.db")
+    try:
+        state.set_subtitle_check("100", "full", cues=200, size=20000, source="api", detail="ok")
+        state.mark_processed("100", "fp", "applied")
+        check = state.get_subtitle_check("100")
+        assert check["result"] == "full"
+        assert check["cues"] == 200
+        assert state.subtitle_checks_count() == 1
+        assert state.clear_subtitle_checks() == 1
+        assert state.get_subtitle_check("100") is None
+        assert state.is_processed("100", "fp") is False
+    finally:
+        state.close()
+
+
+def test_legacy_ignored_items_are_migrated(tmp_path):
+    path = tmp_path / "state.db"
+    state = State(path)
+    state.mark_processed("100", "abc:ignored", "ignored")
+    state.close()
+
+    state = State(path)
+    try:
+        assert state.is_excluded("100") is True
+        assert state.is_processed("100", "abc:ignored") is False
+    finally:
+        state.close()
+
+
 def test_state_reports_unusable_path(tmp_path):
     # A directory in place of the database file makes sqlite fail.
     target = tmp_path / "state.db"

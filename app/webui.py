@@ -17,6 +17,7 @@ from . import __version__
 from .engine import Engine, ItemResult
 from .settings import SettingsError, current_settings, update_settings
 from .state import State
+from .subtitle_check import check_item
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +54,9 @@ def _serialize(result: ItemResult, applied: bool) -> dict[str, Any]:
         "show_title": result.show_title,
         "season": result.season,
         "episode": result.episode,
+        "has_forced": bool(result.has_forced),
+        "forced_check": result.forced_check,
+        "forced_check_detail": result.forced_check_detail,
     }
 
 
@@ -119,6 +123,14 @@ class WebUI:
             "pending": pending,
             "last_scan_at": last_scan,
             "last_apply": last_apply,
+            "excluded_count": (
+                self.state.excluded_count() if hasattr(self.state, "excluded_count") else 0
+            ),
+            "subtitle_checks_count": (
+                self.state.subtitle_checks_count()
+                if hasattr(self.state, "subtitle_checks_count")
+                else 0
+            ),
         }
 
     def start_scan(self) -> tuple[bool, str]:
@@ -191,6 +203,21 @@ class WebUI:
             target=self._apply_worker,
             args=(keys, skip_keys),
             name="webui-apply",
+            daemon=True,
+        ).start()
+        return True, ""
+
+    def start_subtitle_check(self, keys: list[str]) -> tuple[bool, str]:
+        keys = _unique(keys)
+        if not keys:
+            return False, "Не выбраны серии для проверки"
+        if not self.op_lock.acquire(blocking=False):
+            return False, "Уже выполняется другая операция"
+        self._set_task("check", total=len(keys))
+        threading.Thread(
+            target=self._check_worker,
+            args=(keys,),
+            name="webui-check",
             daemon=True,
         ).start()
         return True, ""
@@ -282,6 +309,79 @@ class WebUI:
         except Exception as exc:
             log.exception("Web UI apply failed")
             self._finish("error", "Применение завершилось ошибкой", str(exc))
+
+    def _check_worker(self, keys: list[str]) -> None:
+        checked = 0
+        full = 0
+        forced = 0
+        errors = 0
+        try:
+            for index, rating_key in enumerate(keys, start=1):
+                with self._lock:
+                    self._task["progress"] = index
+                try:
+                    item = self.engine.plex.item(rating_key)
+                    result = check_item(item, self.engine.plex, self.cfg)
+                    self.state.set_subtitle_check(
+                        str(rating_key),
+                        result["result"],
+                        cues=result.get("cues"),
+                        size=result.get("size"),
+                        source=result.get("source"),
+                        detail=str(result.get("detail") or ""),
+                    )
+                    log.info(
+                        "Subtitle check %s: %s (%s)",
+                        rating_key,
+                        result["result"],
+                        result.get("detail") or "",
+                    )
+                    checked += 1
+                    if result["result"] == "full":
+                        full += 1
+                    elif result["result"] == "forced":
+                        forced += 1
+                    elif result["result"] == "error":
+                        errors += 1
+                except Exception as exc:
+                    log.exception("Subtitle check failed for %s", rating_key)
+                    self.state.set_subtitle_check(
+                        str(rating_key),
+                        "error",
+                        detail=str(exc)[:300],
+                    )
+                    errors += 1
+                    checked += 1
+
+                # Re-evaluate this item so a "full" mark removes it from the
+                # pending list and a "forced" mark adds the result badge.
+                try:
+                    processed = self.engine.process_rating_key(rating_key, apply=False)
+                except Exception:
+                    log.exception("Cannot refresh checked item %s", rating_key)
+                    processed = None
+                row = (
+                    _serialize(processed, applied=False)
+                    if processed is not None and processed.changes
+                    else None
+                )
+                with self._lock:
+                    remaining = [
+                        entry
+                        for entry in self._pending
+                        if str(entry.get("rating_key")) != str(rating_key)
+                    ]
+                    if row is not None:
+                        remaining.append(row)
+                    self._pending = remaining
+
+            self._finish(
+                "ok",
+                f"Проверено: {checked}, полных: {full}, forced: {forced}, ошибок: {errors}",
+            )
+        except Exception as exc:
+            log.exception("Web UI subtitle check failed")
+            self._finish("error", "Проверка субтитров завершилась ошибкой", str(exc))
 
     # -- task helpers ---------------------------------------------------
     def _set_task(self, action: str, total: int = 0) -> None:
@@ -448,6 +548,26 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             ok, error = self.webui.start_apply(keys, skip_keys)
             self._json(202 if ok else 409, {"ok": ok, "error": error})
+            return
+
+        if path == "/api/check-subtitles":
+            keys = payload.get("keys") or []
+            if not isinstance(keys, list):
+                self._json(400, {"error": "keys must be a list"})
+                return
+            ok, error = self.webui.start_subtitle_check(keys)
+            self._json(202 if ok else 409, {"ok": ok, "error": error})
+            return
+
+        if path in {"/api/reset-excluded", "/api/reset-subtitle-checks"}:
+            if self.webui.op_lock.locked():
+                self._json(409, {"error": "Дождитесь завершения текущей операции"})
+                return
+            if path == "/api/reset-excluded":
+                cleared = self.webui.state.clear_excluded()
+            else:
+                cleared = self.webui.state.clear_subtitle_checks()
+            self._json(200, {"cleared": cleared})
             return
 
         self._json(404, {"error": "not found"})

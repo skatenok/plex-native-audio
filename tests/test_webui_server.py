@@ -174,6 +174,81 @@ def test_apply_reports_error_details(tmp_path):
         webui.stop()
 
 
+def test_webui_subtitle_check_stores_mark(tmp_path, monkeypatch):
+    from app.state import State
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["ui_settings_path"] = str(tmp_path / "ui-settings.yaml")
+    cfg["plex"]["url"] = "http://plex"
+    cfg["plex"]["token"] = "token"
+    engine = FakeEngine()
+    engine.plex = type("Plex", (), {"item": lambda self, key: {"ratingKey": str(key)}})()
+    monkeypatch.setattr(
+        "app.webui.check_item",
+        lambda item, plex, cfg: {
+            "result": "forced",
+            "cues": 12,
+            "size": 500,
+            "source": "file",
+            "detail": "12 реплик",
+        },
+    )
+    state = State(tmp_path / "state.db")
+    webui = WebUI(cfg, engine, state=state, host="127.0.0.1", port=0)
+    base_url = f"http://127.0.0.1:{webui._httpd.server_address[1]}"
+    webui.start()
+    try:
+        status, payload = request(
+            base_url + "/api/check-subtitles", method="POST", payload={"keys": ["42"]}
+        )
+        assert status == 202
+        assert payload["ok"] is True
+        wait_for_task(base_url, timeout=5)
+        check = state.get_subtitle_check("42")
+        assert check is not None
+        assert check["result"] == "forced"
+        assert check["cues"] == 12
+    finally:
+        webui.stop()
+        state.close()
+
+
+def test_webui_reset_marks(tmp_path):
+    from app.state import State
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["ui_settings_path"] = str(tmp_path / "ui-settings.yaml")
+    cfg["plex"]["url"] = "http://plex"
+    cfg["plex"]["token"] = "token"
+    state = State(tmp_path / "state.db")
+    state.mark_excluded("42")
+    state.set_subtitle_check("42", "full", cues=200, detail="ok")
+    webui = WebUI(cfg, FakeEngine(), state=state, host="127.0.0.1", port=0)
+    base_url = f"http://127.0.0.1:{webui._httpd.server_address[1]}"
+    webui.start()
+    try:
+        _, payload = request(base_url + "/api/state")
+        assert payload["excluded_count"] == 1
+        assert payload["subtitle_checks_count"] == 1
+
+        status, result = request(base_url + "/api/reset-excluded", method="POST", payload={})
+        assert status == 200
+        assert result["cleared"] == 1
+
+        status, result = request(
+            base_url + "/api/reset-subtitle-checks", method="POST", payload={}
+        )
+        assert status == 200
+        assert result["cleared"] == 1
+
+        _, payload = request(base_url + "/api/state")
+        assert payload["excluded_count"] == 0
+        assert payload["subtitle_checks_count"] == 0
+    finally:
+        webui.stop()
+        state.close()
+
+
 def test_webui_basic_auth(tmp_path):
     cfg = copy.deepcopy(DEFAULTS)
     cfg["ui_settings_path"] = str(tmp_path / "ui-settings.yaml")

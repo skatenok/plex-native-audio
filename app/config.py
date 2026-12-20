@@ -87,6 +87,11 @@ DEFAULTS: dict[str, Any] = {
         # in the player) when OpenSubtitles has no result or fails.
         "plex_fallback": True,
         "plex_refresh_timeout": 90,
+        # Manual forced-subtitle check: count cues in the first N minutes.
+        "check_minutes": 15,
+        "check_cues_per_minute": 4,
+        "check_min_cues": 20,
+        "check_timeout": 180,
         # auto: write a sidecar file when the media path is mapped, otherwise upload to Plex
         # sidecar: always write next to the video
         # plex: always upload through the Plex API
@@ -218,6 +223,10 @@ ENV_OVERRIDES: dict[str, tuple[str, Any]] = {
     "SUBTITLE_MATCH_RELEASE": ("subtitles.match_release", _as_bool),
     "SUBTITLE_PLEX_FALLBACK": ("subtitles.plex_fallback", _as_bool),
     "SUBTITLE_PLEX_REFRESH_TIMEOUT": ("subtitles.plex_refresh_timeout", int),
+    "SUBTITLE_CHECK_MINUTES": ("subtitles.check_minutes", int),
+    "SUBTITLE_CHECK_CUES_PER_MINUTE": ("subtitles.check_cues_per_minute", int),
+    "SUBTITLE_CHECK_MIN_CUES": ("subtitles.check_min_cues", int),
+    "SUBTITLE_CHECK_TIMEOUT": ("subtitles.check_timeout", int),
     "SUBTITLE_COOLDOWN_DAYS": ("subtitles.cooldown_days", int),
     "SUBTITLE_UPLOAD_MODE": ("subtitles.upload_mode", str),
     "WEBUI_ENABLED": ("webui.enabled", _as_bool),
@@ -379,6 +388,17 @@ def validate_config(cfg: dict) -> list[str]:
             problems.append("ERROR: subtitles.cooldown_days must be 0 or greater")
     except (TypeError, ValueError):
         problems.append("ERROR: subtitles.cooldown_days must be an integer")
+    for key in (
+        "check_minutes",
+        "check_cues_per_minute",
+        "check_min_cues",
+        "check_timeout",
+    ):
+        try:
+            if int(subs.get(key, 0)) < 0:
+                problems.append(f"ERROR: subtitles.{key} must be 0 or greater")
+        except (TypeError, ValueError):
+            problems.append(f"ERROR: subtitles.{key} must be an integer")
 
     providers = subs.get("provider_priority") or ["opensubtitles", "plex"]
     if not isinstance(providers, list) or any(

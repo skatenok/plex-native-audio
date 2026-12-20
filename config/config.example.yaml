@@ -62,6 +62,11 @@ subtitles:
   # Plex downloads subtitles asynchronously; wait this many seconds for the
   # new subtitle track to appear before marking the item as not applied.
   plex_refresh_timeout: 90
+  # Manual check of forced subtitles: count cues in the first N minutes.
+  check_minutes: 15
+  check_cues_per_minute: 4
+  check_min_cues: 20
+  check_timeout: 180
   # auto - sidecar when the media path is mapped, otherwise upload via Plex
   upload_mode: auto
   cooldown_days: 7

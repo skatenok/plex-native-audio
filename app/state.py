@@ -48,6 +48,22 @@ CREATE TABLE IF NOT EXISTS processed_items (
     status      TEXT,
     updated_at  INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS excluded_items (
+    rating_key TEXT PRIMARY KEY,
+    title      TEXT,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS subtitle_checks (
+    rating_key TEXT PRIMARY KEY,
+    result     TEXT NOT NULL,
+    cues       INTEGER,
+    bytes      INTEGER,
+    source     TEXT,
+    detail     TEXT,
+    checked_at INTEGER NOT NULL
+);
 """
 
 
@@ -65,6 +81,18 @@ class State:
                 # Network filesystems may not support WAL; the default journal works.
                 pass
             self._db.executescript(SCHEMA)
+            # Older versions stored exclusions in processed_items with a
+            # settings-dependent fingerprint, so changing settings brought
+            # them back. Move them to the persistent table.
+            self._db.execute(
+                "INSERT OR IGNORE INTO excluded_items(rating_key, title, updated_at)"
+                " SELECT rating_key, NULL, updated_at FROM processed_items"
+                " WHERE fingerprint LIKE '%:ignored' OR fingerprint='ignored'"
+            )
+            self._db.execute(
+                "DELETE FROM processed_items"
+                " WHERE fingerprint LIKE '%:ignored' OR fingerprint='ignored'"
+            )
             self._db.commit()
         except (OSError, sqlite3.Error) as exc:
             db = getattr(self, "_db", None)
@@ -174,6 +202,89 @@ class State:
             cursor = self._db.execute("DELETE FROM processed_items")
             self._db.commit()
         return cursor.rowcount
+
+    # -- Persistent exclusions -----------------------------------------
+    def is_excluded(self, rating_key: str) -> bool:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT 1 FROM excluded_items WHERE rating_key=?",
+                (str(rating_key),),
+            ).fetchone()
+        return row is not None
+
+    def mark_excluded(self, rating_key: str, title: str | None = None) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO excluded_items(rating_key, title, updated_at)"
+                " VALUES (?, ?, ?)",
+                (str(rating_key), title, int(time.time())),
+            )
+            self._db.commit()
+
+    def clear_excluded(self) -> int:
+        with self._lock:
+            cursor = self._db.execute("DELETE FROM excluded_items")
+            self._db.commit()
+        return cursor.rowcount
+
+    def excluded_count(self) -> int:
+        with self._lock:
+            row = self._db.execute("SELECT COUNT(*) AS n FROM excluded_items").fetchone()
+        return int(row["n"]) if row else 0
+
+    # -- Subtitle checks (forced / mislabelled forced) ------------------
+    def get_subtitle_check(self, rating_key: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM subtitle_checks WHERE rating_key=?",
+                (str(rating_key),),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def set_subtitle_check(
+        self,
+        rating_key: str,
+        result: str,
+        cues: int | None = None,
+        size: int | None = None,
+        source: str | None = None,
+        detail: str = "",
+    ) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO subtitle_checks"
+                "(rating_key, result, cues, bytes, source, detail, checked_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    str(rating_key),
+                    str(result),
+                    cues,
+                    size,
+                    source,
+                    detail,
+                    int(time.time()),
+                ),
+            )
+            self._db.commit()
+
+    def clear_subtitle_checks(self) -> int:
+        with self._lock:
+            rows = self._db.execute("SELECT rating_key FROM subtitle_checks").fetchall()
+            keys = [row["rating_key"] for row in rows]
+            cursor = self._db.execute("DELETE FROM subtitle_checks")
+            if keys:
+                placeholders = ",".join("?" for _ in keys)
+                self._db.execute(
+                    f"DELETE FROM processed_items WHERE rating_key IN ({placeholders})",
+                    keys,
+                )
+            self._db.commit()
+        return cursor.rowcount
+
+    def subtitle_checks_count(self) -> int:
+        with self._lock:
+            row = self._db.execute("SELECT COUNT(*) AS n FROM subtitle_checks").fetchone()
+        return int(row["n"]) if row else 0
 
     # -- Subtitle download cooldown ------------------------------------
     def subtitle_allowed(self, rating_key: str, cooldown_days: int) -> bool:

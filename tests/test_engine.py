@@ -32,6 +32,8 @@ class FakeState:
     def __init__(self):
         self.decisions = []
         self.processed = {}
+        self.excluded = set()
+        self.checks = {}
 
     def record_decision(self, **kwargs):
         self.decisions.append(kwargs)
@@ -53,6 +55,15 @@ class FakeState:
 
     def mark_processed(self, rating_key, fingerprint, status):
         self.processed[str(rating_key)] = fingerprint
+
+    def is_excluded(self, rating_key):
+        return str(rating_key) in self.excluded
+
+    def mark_excluded(self, rating_key, title=None):
+        self.excluded.add(str(rating_key))
+
+    def get_subtitle_check(self, rating_key):
+        return self.checks.get(str(rating_key))
 
 
 class FakeSubtitles:
@@ -175,10 +186,32 @@ def test_changes_describe_pending_subtitles():
     assert any("субтитры:" in change for change in result.changes)
 
 
+def test_full_subtitle_check_marks_forced_track_as_full():
+    data = item(subtitle_selected=True)
+    data["Media"][0]["Part"][0]["Stream"][3]["forced"] = True
+    engine = make_engine()
+    engine.cfg["subtitles"]["keep_selected_forced"] = False
+    engine.state.checks["100"] = {
+        "result": "full",
+        "cues": 300,
+        "detail": "300 реплик",
+    }
+
+    result = engine._process(data, Target(lang="ko", source="test"), apply=True)
+
+    assert result.status == "ok"
+    assert result.forced_check == "full"
+    assert result.has_forced is True
+
+
 def test_mark_ignored_skips_item_without_plex_apply():
     engine = make_engine()
     assert engine._is_processed(item()) is False
     assert engine.mark_ignored(["100"]) == 1
+    assert engine._is_processed(item()) is True
+    # Exclusions survive settings changes.
+    engine.cfg["subtitles"]["language"] = "en"
+    engine.refresh_settings()
     assert engine._is_processed(item()) is True
 
 

@@ -51,6 +51,9 @@ def is_commentary(stream: dict) -> bool:
 
 
 def is_forced_subtitle(stream: dict) -> bool:
+    # Set after a successful content check: Plex mislabels a full track.
+    if to_bool(stream.get("_pna_full_subtitle")):
+        return False
     if to_bool(stream.get("forced")):
         return True
     title = _stream_title(stream).casefold()
@@ -162,6 +165,7 @@ class PartPlan:
     audio: dict | None = None
     subtitle: dict | None = None
     needs_subtitle: bool = False
+    forced_subtitles: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
 
@@ -179,6 +183,10 @@ class ItemPlan:
     @property
     def has_streams(self) -> bool:
         return any(part.audio or part.subtitle or part.needs_subtitle for part in self.parts)
+
+    @property
+    def has_forced_subtitle(self) -> bool:
+        return any(part.forced_subtitles for part in self.parts)
 
 
 def audio_streams(part: dict) -> list[dict]:
@@ -270,6 +278,32 @@ def part_streams(part: dict) -> list[dict]:
     return as_list(part.get("Stream"))
 
 
+def mark_forced_as_full(item: dict, language: str) -> None:
+    """Trust a forced target-language track as full (after a content check)."""
+    for media in as_list(item.get("Media")):
+        for part in as_list(media.get("Part")):
+            for stream in subtitle_streams(part):
+                if not language_matches(stream_language(stream), language):
+                    continue
+                if is_forced_subtitle(stream):
+                    stream["_pna_full_subtitle"] = 1
+
+
+def item_has_forced_subtitle(item: dict, language: str) -> bool:
+    """True when the target language has forced tracks but no full track."""
+    found_forced = False
+    for media in as_list(item.get("Media")):
+        for part in as_list(media.get("Part")):
+            for stream in subtitle_streams(part):
+                if not language_matches(stream_language(stream), language):
+                    continue
+                if is_forced_subtitle(stream):
+                    found_forced = True
+                else:
+                    return False
+    return found_forced
+
+
 def build_plan(item: dict, target_lang: str | None, cfg: dict, title: str | None = None) -> ItemPlan:
     target = canonical(target_lang)
     subtitle_language = canonical(cfg["subtitles"]["language"]) or "ru"
@@ -308,6 +342,12 @@ def build_plan(item: dict, target_lang: str | None, cfg: dict, title: str | None
                 part_plan.notes.append(audio_note)
 
             if want_subtitles:
+                part_plan.forced_subtitles = [
+                    stream
+                    for stream in subtitle_streams(part)
+                    if language_matches(stream_language(stream), subtitle_language)
+                    and is_forced_subtitle(stream)
+                ]
                 part_plan.subtitle, part_plan.needs_subtitle, subtitle_note = choose_subtitle(
                     streams,
                     subtitle_language,
