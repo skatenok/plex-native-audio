@@ -198,6 +198,26 @@ def test_selected_forced_subtitle_is_kept():
     assert needs_download is True
 
 
+def test_item_has_forced_subtitle_with_full_track_also_present():
+    from app.planner import item_has_forced_subtitle
+
+    item = {
+        "Media": [
+            {
+                "Part": [
+                    {
+                        "Stream": [
+                            stream(6, 3, "rus", forced=True, title="Русский Forced"),
+                            stream(7, 3, "rus", codec="srt", title="Русский"),
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+    assert item_has_forced_subtitle(item, "ru") is True
+
+
 def test_forced_only_triggers_download_by_default():
     subs = [stream(6, 3, "rus", forced=True)]
     chosen, needs_download, note = choose_subtitle(subs, "ru")

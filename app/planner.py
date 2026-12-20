@@ -290,18 +290,13 @@ def mark_forced_as_full(item: dict, language: str) -> None:
 
 
 def item_has_forced_subtitle(item: dict, language: str) -> bool:
-    """True when the target language has forced tracks but no full track."""
-    found_forced = False
+    """True when the target language has at least one forced track."""
     for media in as_list(item.get("Media")):
         for part in as_list(media.get("Part")):
             for stream in subtitle_streams(part):
-                if not language_matches(stream_language(stream), language):
-                    continue
-                if is_forced_subtitle(stream):
-                    found_forced = True
-                else:
-                    return False
-    return found_forced
+                if language_matches(stream_language(stream), language) and is_forced_subtitle(stream):
+                    return True
+    return False
 
 
 def build_plan(item: dict, target_lang: str | None, cfg: dict, title: str | None = None) -> ItemPlan:
