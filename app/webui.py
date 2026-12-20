@@ -567,6 +567,10 @@ class _Handler(BaseHTTPRequestHandler):
                 cleared = self.webui.state.clear_excluded()
             else:
                 cleared = self.webui.state.clear_subtitle_checks()
+                with self.webui._lock:
+                    for entry in self.webui._pending:
+                        entry["forced_check"] = ""
+                        entry["forced_check_detail"] = ""
             self._json(200, {"cleared": cleared})
             return
 

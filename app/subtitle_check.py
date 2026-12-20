@@ -40,7 +40,7 @@ def find_forced_streams(item: dict, language: str) -> list[tuple[dict, dict]]:
             for stream in subtitle_streams(part):
                 if not language_matches(stream_language(stream), language):
                     continue
-                if not is_forced_subtitle(stream) or not is_text_subtitle(stream):
+                if not is_forced_subtitle(stream):
                     continue
                 result.append((part, stream))
     return result
@@ -115,6 +115,8 @@ def _read_stream(
 ) -> tuple[int, int, str, str]:
     max_seconds = window_minutes * 60.0
     codec = str(stream.get("codec") or stream.get("format") or "").lower()
+    if not is_text_subtitle(stream):
+        return 0, 0, "", f"формат {codec or '?'} не поддерживается"
 
     key = str(stream.get("key") or "")
     if not key and stream.get("id") is not None:

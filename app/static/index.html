@@ -1073,7 +1073,7 @@ function armReset(buttonId, endpoint, label) {
       body: "{}"
     })
       .then((result) => {
-        message.textContent = `Сброшено меток: ${result.cleared}`;
+        message.textContent = `Сброшено меток: ${result.cleared}. Запустите скан заново.`;
         return load();
       })
       .catch((error) => {
