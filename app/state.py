@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS excluded_items (
 
 CREATE TABLE IF NOT EXISTS subtitle_checks (
     rating_key TEXT PRIMARY KEY,
+    title      TEXT,
     result     TEXT NOT NULL,
     cues       INTEGER,
     bytes      INTEGER,
@@ -93,6 +94,12 @@ class State:
                 "DELETE FROM processed_items"
                 " WHERE fingerprint LIKE '%:ignored' OR fingerprint='ignored'"
             )
+            check_columns = {
+                row["name"]
+                for row in self._db.execute("PRAGMA table_info(subtitle_checks)")
+            }
+            if "title" not in check_columns:
+                self._db.execute("ALTER TABLE subtitle_checks ADD COLUMN title TEXT")
             self._db.commit()
         except (OSError, sqlite3.Error) as exc:
             db = getattr(self, "_db", None)
@@ -232,6 +239,22 @@ class State:
             row = self._db.execute("SELECT COUNT(*) AS n FROM excluded_items").fetchone()
         return int(row["n"]) if row else 0
 
+    def excluded_items(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM excluded_items ORDER BY updated_at DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def remove_excluded(self, rating_key: str) -> bool:
+        with self._lock:
+            cursor = self._db.execute(
+                "DELETE FROM excluded_items WHERE rating_key=?",
+                (str(rating_key),),
+            )
+            self._db.commit()
+        return cursor.rowcount > 0
+
     # -- Subtitle checks (forced / mislabelled forced) ------------------
     def get_subtitle_check(self, rating_key: str) -> dict[str, Any] | None:
         with self._lock:
@@ -249,14 +272,16 @@ class State:
         size: int | None = None,
         source: str | None = None,
         detail: str = "",
+        title: str | None = None,
     ) -> None:
         with self._lock:
             self._db.execute(
                 "INSERT OR REPLACE INTO subtitle_checks"
-                "(rating_key, result, cues, bytes, source, detail, checked_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "(rating_key, title, result, cues, bytes, source, detail, checked_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     str(rating_key),
+                    title,
                     str(result),
                     cues,
                     size,
@@ -285,6 +310,26 @@ class State:
         with self._lock:
             row = self._db.execute("SELECT COUNT(*) AS n FROM subtitle_checks").fetchone()
         return int(row["n"]) if row else 0
+
+    def subtitle_checks(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM subtitle_checks ORDER BY checked_at DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def remove_subtitle_check(self, rating_key: str) -> bool:
+        with self._lock:
+            cursor = self._db.execute(
+                "DELETE FROM subtitle_checks WHERE rating_key=?",
+                (str(rating_key),),
+            )
+            self._db.execute(
+                "DELETE FROM processed_items WHERE rating_key=?",
+                (str(rating_key),),
+            )
+            self._db.commit()
+        return cursor.rowcount > 0
 
     # -- Subtitle download cooldown ------------------------------------
     def subtitle_allowed(self, rating_key: str, cooldown_days: int) -> bool:

@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 from . import __version__
 from .engine import Engine, ItemResult
+from .metadata import plex_title
 from .settings import SettingsError, current_settings, update_settings
 from .state import State
 from .subtitle_check import check_item
@@ -130,6 +131,12 @@ class WebUI:
                 self.state.subtitle_checks_count()
                 if hasattr(self.state, "subtitle_checks_count")
                 else 0
+            ),
+            "checked": (
+                self.state.subtitle_checks() if hasattr(self.state, "subtitle_checks") else []
+            ),
+            "excluded": (
+                self.state.excluded_items() if hasattr(self.state, "excluded_items") else []
             ),
         }
 
@@ -248,7 +255,12 @@ class WebUI:
         errors: list[dict[str, Any]] = []
         try:
             if skip_keys:
-                skipped = self.engine.mark_ignored(skip_keys)
+                with self._lock:
+                    titles = {
+                        str(item.get("rating_key")): str(item.get("title") or "")
+                        for item in self._pending
+                    }
+                skipped = self.engine.mark_ignored(skip_keys, titles)
 
             for index, rating_key in enumerate(keys, start=1):
                 with self._lock:
@@ -329,6 +341,7 @@ class WebUI:
                         size=result.get("size"),
                         source=result.get("source"),
                         detail=str(result.get("detail") or ""),
+                        title=plex_title(item),
                     )
                     log.info(
                         "Subtitle check %s: %s (%s)",
@@ -572,6 +585,26 @@ class _Handler(BaseHTTPRequestHandler):
                         entry["forced_check"] = ""
                         entry["forced_check_detail"] = ""
             self._json(200, {"cleared": cleared})
+            return
+
+        if path in {"/api/restore-excluded", "/api/remove-subtitle-check"}:
+            if self.webui.op_lock.locked():
+                self._json(409, {"error": "Дождитесь завершения текущей операции"})
+                return
+            rating_key = str(payload.get("rating_key") or "").strip()
+            if not rating_key:
+                self._json(400, {"error": "rating_key is required"})
+                return
+            if path == "/api/restore-excluded":
+                removed = self.webui.state.remove_excluded(rating_key)
+            else:
+                removed = self.webui.state.remove_subtitle_check(rating_key)
+                with self.webui._lock:
+                    for entry in self.webui._pending:
+                        if str(entry.get("rating_key")) == rating_key:
+                            entry["forced_check"] = ""
+                            entry["forced_check_detail"] = ""
+            self._json(200, {"removed": removed})
             return
 
         self._json(404, {"error": "not found"})

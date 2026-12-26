@@ -53,6 +53,24 @@ def test_subtitle_checks_are_stored_and_cleared(tmp_path):
         state.close()
 
 
+def test_individual_marks_can_be_removed(tmp_path):
+    state = State(tmp_path / "state.db")
+    try:
+        state.mark_excluded("100", "Title")
+        assert state.excluded_items()[0]["title"] == "Title"
+        assert state.remove_excluded("100") is True
+        assert state.is_excluded("100") is False
+
+        state.set_subtitle_check("100", "full", cues=10, title="Title")
+        assert state.subtitle_checks()[0]["title"] == "Title"
+        state.mark_processed("100", "fp", "applied")
+        assert state.remove_subtitle_check("100") is True
+        assert state.get_subtitle_check("100") is None
+        assert state.is_processed("100", "fp") is False
+    finally:
+        state.close()
+
+
 def test_legacy_ignored_items_are_migrated(tmp_path):
     path = tmp_path / "state.db"
     state = State(path)

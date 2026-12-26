@@ -271,14 +271,19 @@ class Engine:
     def _is_processed(self, item: dict) -> bool:
         return self.scanner.is_processed(item)
 
-    def mark_ignored(self, rating_keys: list[str]) -> int:
+    def mark_ignored(
+        self,
+        rating_keys: list[str],
+        titles: dict[str, str] | None = None,
+    ) -> int:
         """Remember titles the user explicitly excluded, across settings."""
+        titles = titles or {}
         count = 0
         for rating_key in rating_keys:
             key = str(rating_key or "").strip()
             if not key:
                 continue
-            self.state.mark_excluded(key)
+            self.state.mark_excluded(key, titles.get(key))
             count += 1
         return count
 

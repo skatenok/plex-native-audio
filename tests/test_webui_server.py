@@ -59,7 +59,7 @@ class FakeEngine:
     def refresh_settings(self):
         pass
 
-    def mark_ignored(self, rating_keys):
+    def mark_ignored(self, rating_keys, titles=None):
         self.ignored.extend(rating_keys)
         return len(rating_keys)
 
@@ -208,6 +208,42 @@ def test_webui_subtitle_check_stores_mark(tmp_path, monkeypatch):
         assert check is not None
         assert check["result"] == "forced"
         assert check["cues"] == 12
+    finally:
+        webui.stop()
+        state.close()
+
+
+def test_webui_individual_marks(tmp_path):
+    from app.state import State
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["ui_settings_path"] = str(tmp_path / "ui-settings.yaml")
+    cfg["plex"]["url"] = "http://plex"
+    cfg["plex"]["token"] = "token"
+    state = State(tmp_path / "state.db")
+    state.mark_excluded("42", "Title")
+    state.set_subtitle_check("42", "full", cues=200, title="Title")
+    webui = WebUI(cfg, FakeEngine(), state=state, host="127.0.0.1", port=0)
+    base_url = f"http://127.0.0.1:{webui._httpd.server_address[1]}"
+    webui.start()
+    try:
+        status, result = request(
+            base_url + "/api/restore-excluded",
+            method="POST",
+            payload={"rating_key": "42"},
+        )
+        assert status == 200
+        assert result["removed"] is True
+        assert state.is_excluded("42") is False
+
+        status, result = request(
+            base_url + "/api/remove-subtitle-check",
+            method="POST",
+            payload={"rating_key": "42"},
+        )
+        assert status == 200
+        assert result["removed"] is True
+        assert state.get_subtitle_check("42") is None
     finally:
         webui.stop()
         state.close()

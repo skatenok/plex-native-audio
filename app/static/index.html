@@ -142,6 +142,46 @@
   }
   .group-changes { font-weight: 400; }
   .empty { color: var(--muted); padding: 12px 0; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .tab {
+    background: transparent; color: var(--muted); border: 1px solid transparent;
+    padding: 7px 11px; border-radius: 8px; font-weight: 600;
+  }
+  .tab:hover { color: var(--text); background: rgba(127,127,127,.08); }
+  .tab.active { color: var(--accent); background: rgba(79,140,255,.12); border-color: rgba(79,140,255,.3); }
+  .tab span { opacity: .75; font-weight: 500; margin-left: 4px; }
+  .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 4px 0 10px; }
+  .filters input[type=text] { max-width: 320px; }
+  .filter-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    background: transparent; color: var(--muted); border: 1px solid var(--border);
+    padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  }
+  .chip:hover { color: var(--text); border-color: var(--accent); }
+  .chip.active { color: var(--accent); border-color: var(--accent); background: rgba(79,140,255,.1); }
+  .sticky-actions {
+    position: sticky; bottom: 0; z-index: 2; padding: 10px 0 2px;
+    background: linear-gradient(transparent, var(--card) 35%);
+  }
+  .change-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .change-chip {
+    display: inline-block; padding: 2px 7px; border-radius: 6px;
+    background: rgba(127,127,127,.12); color: var(--text); font-size: 12px;
+  }
+  .change-chip.audio { background: rgba(79,140,255,.12); }
+  .change-chip.subs { background: rgba(53,194,122,.12); }
+  .change-chip.warn { background: rgba(224,162,60,.14); color: var(--warn); }
+  tr.show-row td { background: rgba(79,140,255,.07); font-weight: 600; }
+  tr.show-row td.group-title { cursor: pointer; }
+  tr.season-row td { background: rgba(127,127,127,.04); }
+  tr.season-row td.group-title { padding-left: 18px; cursor: pointer; }
+  tr.season-row td.changes { font-weight: 400; }
+  .group-counts { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 8px; }
+  .row-actions { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .checked-result { font-weight: 600; }
+  .checked-result.full { color: var(--ok); }
+  .checked-result.forced { color: var(--warn); }
+  .checked-result.error { color: var(--err); }
   .apply-errors {
     margin-top: 14px;
     padding-top: 12px;
@@ -198,27 +238,83 @@
       <button id="scan" type="button">Сканировать сейчас</button>
       <button id="refresh" class="secondary" type="button">Обновить</button>
     </div>
-    <p class="hint" id="listHint">Нажмите «Сканировать сейчас», чтобы построить список. Уже обработанные тайтлы повторно не сканируются.</p>
-    <div id="empty" class="empty">Изменений нет</div>
-    <div class="table-wrap">
-      <table id="pendingTable" style="display:none">
-        <thead>
-          <tr>
-            <th class="pick"><input type="checkbox" id="selectAll" title="Выбрать все"></th>
-            <th>Тайтл</th>
-            <th>Что меняется</th>
-            <th class="exclude">Исключить</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
+    <div class="tabs" id="mainTabs">
+      <button type="button" class="tab active" data-tab="pending">К применению <span id="tabPendingCount">0</span></button>
+      <button type="button" class="tab" data-tab="checked">Проверено <span id="tabCheckedCount">0</span></button>
+      <button type="button" class="tab" data-tab="excluded">Исключено <span id="tabExcludedCount">0</span></button>
+      <button type="button" class="tab" data-tab="errors">Ошибки <span id="tabErrorsCount">0</span></button>
     </div>
-    <div class="actions">
-      <button id="apply" class="apply" type="button" disabled>Применить изменения</button>
+
+    <div id="pendingPanel">
+      <div class="filters">
+        <input type="text" id="searchInput" placeholder="Поиск по названию…">
+        <div class="filter-chips">
+          <button type="button" class="chip active" data-filter="all">Все</button>
+          <button type="button" class="chip" data-filter="forced">С forced</button>
+          <button type="button" class="chip" data-filter="check-error">Ошибка проверки</button>
+        </div>
+      </div>
+      <p class="hint" id="listHint">Нажмите «Сканировать сейчас», чтобы построить список. Уже обработанные тайтлы повторно не сканируются.</p>
+      <div id="empty" class="empty">Изменений нет</div>
+      <div class="table-wrap">
+        <table id="pendingTable" style="display:none">
+          <thead>
+            <tr>
+              <th class="pick"><input type="checkbox" id="selectAll" title="Выбрать все"></th>
+              <th>Тайтл</th>
+              <th>Что меняется</th>
+              <th class="exclude">Исключить</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="actions sticky-actions">
+        <button id="apply" class="apply" type="button" disabled>Применить выбранные</button>
+        <button id="excludeSelected" class="secondary danger" type="button" disabled>Исключить отмеченные</button>
+      </div>
     </div>
-    <div id="applyErrors" class="apply-errors" style="display:none">
-      <h3 id="applyErrorsTitle">Ошибки применения</h3>
-      <ul id="applyErrorList"></ul>
+
+    <div id="checkedPanel" style="display:none">
+      <div id="checkedEmpty" class="empty">Проверенных субтитров пока нет</div>
+      <div class="table-wrap">
+        <table id="checkedTable" style="display:none">
+          <thead>
+            <tr>
+              <th>Тайтл</th>
+              <th>Результат</th>
+              <th>Детали</th>
+              <th>Проверено</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="excludedPanel" style="display:none">
+      <div id="excludedEmpty" class="empty">Исключённых тайтлов нет</div>
+      <div class="table-wrap">
+        <table id="excludedTable" style="display:none">
+          <thead>
+            <tr>
+              <th>Тайтл</th>
+              <th>Исключён</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="errorsPanel" style="display:none">
+      <div id="errorsEmpty" class="empty">Ошибок применения нет</div>
+      <div id="applyErrors" class="apply-errors" style="display:none">
+        <h3 id="applyErrorsTitle">Ошибки применения</h3>
+        <ul id="applyErrorList"></ul>
+      </div>
     </div>
   </section>
 
@@ -410,7 +506,11 @@ let formDirty = false;
 const deselected = new Set();
 const excluded = new Set();
 const expandedGroups = new Set();
+const expandedShows = new Set();
 let lastScanAt = null;
+let activeTab = "pending";
+let pendingFilter = "all";
+let searchQuery = "";
 
 function setStatus(text, cls) {
   const node = el("status");
@@ -617,13 +717,7 @@ function makeItemRow(item, settings, task, indented) {
 
   const changesCell = document.createElement("td");
   changesCell.className = "changes";
-  const ul = document.createElement("ul");
-  for (const change of item.changes) {
-    const li = document.createElement("li");
-    li.textContent = change;
-    ul.appendChild(li);
-  }
-  changesCell.appendChild(ul);
+  changesCell.appendChild(changeChips(item.changes));
   if (item.applied) {
     const badge = document.createElement("span");
     badge.className = "badge ok";
@@ -655,13 +749,50 @@ function commonChanges(items) {
   return first;
 }
 
-function makeGroupHeader(group, settings, task, pending) {
+function changeChips(changes) {
+  const wrap = document.createElement("div");
+  wrap.className = "change-chips";
+  for (const change of changes || []) {
+    const chip = document.createElement("span");
+    chip.className = "change-chip" + (change.startsWith("аудио") ? " audio" : change.startsWith("субтитры") ? " subs" : "");
+    chip.textContent = change;
+    wrap.appendChild(chip);
+  }
+  return wrap;
+}
+
+function appendGroupForcedControls(cell, items, settings, task) {
+  if (settings.keep_selected_forced) return;
+  const checkable = items.filter(
+    (item) => item.has_forced && (!item.forced_check || item.forced_check === "error")
+  );
+  if (items.some((item) => item.has_forced)) {
+    const badge = document.createElement("span");
+    badge.className = "badge warn";
+    badge.textContent = "есть forced";
+    cell.appendChild(badge);
+  }
+  if (checkable.length) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary tiny check-btn";
+    button.textContent = `Проверить (${checkable.length})`;
+    button.disabled = !!task.running;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      checkSubtitles(checkable.map((item) => item.rating_key));
+    });
+    cell.appendChild(button);
+  }
+}
+
+function makeGroupHeader(group, settings, task, level) {
   const { selected, total, excluded: excludedCount } = selectionFor(group.items);
   const available = total - excludedCount;
-  const expanded = expandedGroups.has(group.key);
+  const expanded = level === "show" ? expandedShows.has(group.key) : expandedGroups.has(group.key);
 
   const row = document.createElement("tr");
-  row.className = "group-row";
+  row.className = level === "show" ? "show-row" : "season-row group-row";
 
   const pickCell = document.createElement("td");
   pickCell.className = "pick";
@@ -670,7 +801,7 @@ function makeGroupHeader(group, settings, task, pending) {
   checkbox.checked = available > 0 && selected === available;
   checkbox.indeterminate = selected > 0 && selected < available;
   checkbox.disabled = !!task.running || settings.auto_apply || available === 0;
-  checkbox.title = "Выбрать весь сезон";
+  checkbox.title = level === "show" ? "Выбрать весь сериал" : "Выбрать весь сезон";
   checkbox.addEventListener("change", () => {
     const target = checkbox.checked;
     group.items.forEach((item) => {
@@ -694,46 +825,19 @@ function makeGroupHeader(group, settings, task, pending) {
   const chevron = document.createElement("span");
   chevron.className = "chevron";
   chevron.textContent = expanded ? "▾" : "▸";
-  const excludedText = excludedCount ? ` · исключено ${excludedCount}` : "";
   const titleText = document.createElement("span");
-  titleText.textContent = `${group.show} — Сезон ${group.season} · ${total} сер. · выбрано ${selected}/${available}${excludedText}`;
-  titleCell.append(chevron, titleText);
+  titleText.textContent = level === "show" ? group.show : `Сезон ${group.season}`;
+  const counts = document.createElement("span");
+  counts.className = "group-counts";
+  const excludedText = excludedCount ? ` · исключено ${excludedCount}` : "";
+  counts.textContent = `${total} сер. · выбрано ${selected}/${available}${excludedText}`;
+  titleCell.append(chevron, titleText, counts);
 
   const changesCell = document.createElement("td");
   changesCell.className = "changes group-changes";
   const shared = commonChanges(group.items);
-  if (shared) {
-    const list = document.createElement("ul");
-    for (const change of shared) {
-      const li = document.createElement("li");
-      li.textContent = change;
-      list.appendChild(li);
-    }
-    changesCell.appendChild(list);
-  }
-  if (!settings.keep_selected_forced) {
-    const checkable = group.items.filter(
-      (item) => item.has_forced && (!item.forced_check || item.forced_check === "error")
-    );
-    if (group.items.some((item) => item.has_forced)) {
-      const badge = document.createElement("span");
-      badge.className = "badge warn";
-      badge.textContent = "есть forced";
-      changesCell.appendChild(badge);
-    }
-    if (checkable.length) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "secondary tiny check-btn";
-      button.textContent = `Проверить (${checkable.length})`;
-      button.disabled = !!task.running;
-      button.addEventListener("click", (event) => {
-        event.stopPropagation();
-        checkSubtitles(checkable.map((item) => item.rating_key));
-      });
-      changesCell.appendChild(button);
-    }
-  }
+  if (shared) changesCell.appendChild(changeChips(shared));
+  appendGroupForcedControls(changesCell, group.items, settings, task);
 
   const excludeCell = document.createElement("td");
   excludeCell.className = "exclude";
@@ -742,7 +846,7 @@ function makeGroupHeader(group, settings, task, pending) {
   excludeBox.checked = total > 0 && excludedCount === total;
   excludeBox.indeterminate = excludedCount > 0 && excludedCount < total;
   excludeBox.disabled = !!task.running || settings.auto_apply;
-  excludeBox.title = "Исключить весь сезон";
+  excludeBox.title = level === "show" ? "Исключить весь сериал" : "Исключить весь сезон";
   excludeBox.addEventListener("change", () => {
     const target = excludeBox.checked;
     group.items.forEach((item) => {
@@ -763,8 +867,13 @@ function makeGroupHeader(group, settings, task, pending) {
   row.append(pickCell, titleCell, changesCell, excludeCell);
   row.addEventListener("click", (event) => {
     if (event.target.closest(".pick, .exclude, .check-btn")) return;
-    if (expanded) expandedGroups.delete(group.key);
-    else expandedGroups.add(group.key);
+    if (level === "show") {
+      if (expanded) expandedShows.delete(group.key);
+      else expandedShows.add(group.key);
+    } else {
+      if (expanded) expandedGroups.delete(group.key);
+      else expandedGroups.add(group.key);
+    }
     rerenderPending();
   });
   return row;
@@ -777,15 +886,43 @@ function renderPending(pending, settings, task) {
   body.innerHTML = "";
   el("pendingCount").textContent = String(pending.length);
 
-  const groups = new Map();
+  const query = searchQuery.trim().toLowerCase();
+  const filtered = pending.filter((item) => {
+    if (query) {
+      const haystack = `${item.title || ""} ${item.show_title || ""}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+    if (pendingFilter === "forced" && !item.has_forced) return false;
+    if (pendingFilter === "check-error" && item.forced_check !== "error") return false;
+    return true;
+  });
+
+  const shows = new Map();
   const movies = [];
-  for (const item of pending) {
+  for (const item of filtered) {
     if (item.kind === "episode") {
       const show = item.show_title || "Сериал";
+      if (!shows.has(show)) {
+        shows.set(show, {
+          key: `show:${show}`,
+          show,
+          items: [],
+          seasons: new Map(),
+        });
+      }
+      const showGroup = shows.get(show);
+      showGroup.items.push(item);
       const season = Number(item.season || 0);
-      const key = `${show}\u0000${season}`;
-      if (!groups.has(key)) groups.set(key, { key, show, season, items: [] });
-      groups.get(key).items.push(item);
+      const seasonKey = `${show}\u0000${season}`;
+      if (!showGroup.seasons.has(seasonKey)) {
+        showGroup.seasons.set(seasonKey, {
+          key: seasonKey,
+          show,
+          season,
+          items: [],
+        });
+      }
+      showGroup.seasons.get(seasonKey).items.push(item);
     } else {
       movies.push(item);
     }
@@ -797,18 +934,41 @@ function renderPending(pending, settings, task) {
   for (const key of Array.from(excluded)) {
     if (!pending.some((item) => itemKey(item) === key)) excluded.delete(key);
   }
+  for (const key of Array.from(expandedShows)) {
+    if (!shows.has(key.replace(/^show:/, ""))) expandedShows.delete(key);
+  }
   for (const key of Array.from(expandedGroups)) {
-    if (!groups.has(key)) expandedGroups.delete(key);
+    if (!Array.from(shows.values()).some((show) => show.seasons.has(key))) {
+      expandedGroups.delete(key);
+    }
   }
 
-  const sortedGroups = Array.from(groups.values()).sort(
-    (a, b) => a.show.localeCompare(b.show, "ru") || a.season - b.season
+  const sortedShows = Array.from(shows.values()).sort((a, b) =>
+    a.show.localeCompare(b.show, "ru")
   );
-  for (const group of sortedGroups) {
-    group.items.sort((a, b) => Number(a.episode || 0) - Number(b.episode || 0));
-    body.appendChild(makeGroupHeader(group, settings, task, pending));
-    if (expandedGroups.has(group.key)) {
-      for (const item of group.items) {
+  for (const show of sortedShows) {
+    show.items.sort(
+      (a, b) =>
+        Number(a.season || 0) - Number(b.season || 0) ||
+        Number(a.episode || 0) - Number(b.episode || 0)
+    );
+    const seasons = Array.from(show.seasons.values()).sort((a, b) => a.season - b.season);
+    for (const season of seasons) {
+      season.items.sort((a, b) => Number(a.episode || 0) - Number(b.episode || 0));
+    }
+    body.appendChild(makeGroupHeader(show, settings, task, "show"));
+    if (!expandedShows.has(show.key)) continue;
+    if (seasons.length > 1) {
+      for (const season of seasons) {
+        body.appendChild(makeGroupHeader(season, settings, task, "season"));
+        if (expandedGroups.has(season.key)) {
+          for (const item of season.items) {
+            body.appendChild(makeItemRow(item, settings, task, true));
+          }
+        }
+      }
+    } else {
+      for (const item of seasons[0] ? seasons[0].items : show.items) {
         body.appendChild(makeItemRow(item, settings, task, true));
       }
     }
@@ -819,14 +979,15 @@ function renderPending(pending, settings, task) {
     body.appendChild(makeItemRow(item, settings, task, false));
   }
 
-  table.style.display = pending.length ? "" : "none";
-  empty.style.display = pending.length ? "none" : "";
+  table.style.display = filtered.length ? "" : "none";
+  empty.style.display = filtered.length ? "none" : "";
+  empty.textContent = pending.length ? "Ничего не найдено по фильтру" : "Изменений нет";
 
   el("scan").disabled = !!task.running;
   el("save").disabled = !!task.running;
   el("resetExcluded").disabled = !!task.running;
   el("resetChecks").disabled = !!task.running;
-  updateApplyButton(settings, pending, task);
+  updateActionButtons(settings, pending, task);
 
   let hint = "Нажмите «Сканировать сейчас», чтобы построить список. Уже обработанные тайтлы повторно не сканируются.";
   if (task.running) {
@@ -834,31 +995,145 @@ function renderPending(pending, settings, task) {
   } else if (pending.length) {
     hint = settings.auto_apply
       ? "Авто-применение включено. Ниже — изменения, которые уже применены автоматически."
-      : "Сезоны свёрнуты — нажмите на сезон, чтобы раскрыть серии. Снимите галочки с того, что не нужно применять, и нажмите кнопку.";
+      : "Сериалы и сезоны свёрнуты — нажмите на строку, чтобы раскрыть. Снимите галочки с того, что не нужно применять, и нажмите кнопку.";
   }
   el("listHint").textContent = hint;
 }
 
-function updateApplyButton(settings, pending, task) {
+function updateActionButtons(settings, pending, task) {
   const { selected, excluded: excludedCount } = selectionFor(pending);
   const available = pending.length - excludedCount;
-  if (selected > 0) {
-    el("apply").textContent = `Применить изменения (${selected})`;
-  } else if (excludedCount > 0) {
-    el("apply").textContent = `Исключить из сканирования (${excludedCount})`;
-  } else {
-    el("apply").textContent = "Применить изменения";
-  }
-  el("apply").disabled =
-    !!task.running ||
-    settings.auto_apply ||
-    pending.length === 0 ||
-    (selected === 0 && excludedCount === 0);
+  el("apply").textContent = `Применить выбранные (${selected})`;
+  el("apply").disabled = !!task.running || settings.auto_apply || selected === 0;
+  el("excludeSelected").textContent = `Исключить отмеченные (${excludedCount})`;
+  el("excludeSelected").disabled =
+    !!task.running || settings.auto_apply || excludedCount === 0;
 
   const selectAll = el("selectAll");
   selectAll.disabled = !!task.running || settings.auto_apply || available === 0;
   selectAll.checked = available > 0 && selected === available;
   selectAll.indeterminate = selected > 0 && selected < available;
+}
+
+const CHECK_RESULT_LABELS = {
+  full: "полный (помечен forced)",
+  forced: "forced (проверено)",
+  error: "ошибка проверки",
+  none: "не найдено",
+};
+
+function applyErrorCount(state) {
+  let count = state.last_apply && state.last_apply.errors ? state.last_apply.errors.length : 0;
+  if (state.task && state.task.action === "apply" && state.task.status === "error" && state.task.error) {
+    count += 1;
+  }
+  return count;
+}
+
+function renderTabs(state) {
+  const pending = state.pending || [];
+  const checked = state.checked || [];
+  const excluded = state.excluded || [];
+  el("tabPendingCount").textContent = String(pending.length);
+  el("tabCheckedCount").textContent = String(checked.length);
+  el("tabExcludedCount").textContent = String(excluded.length);
+  el("tabErrorsCount").textContent = String(applyErrorCount(state));
+  document.querySelectorAll("#mainTabs .tab").forEach((button) => {
+    button.classList.toggle("active", button.dataset.tab === activeTab);
+  });
+  el("pendingPanel").style.display = activeTab === "pending" ? "" : "none";
+  el("checkedPanel").style.display = activeTab === "checked" ? "" : "none";
+  el("excludedPanel").style.display = activeTab === "excluded" ? "" : "none";
+  el("errorsPanel").style.display = activeTab === "errors" ? "" : "none";
+}
+
+function renderChecked(checked) {
+  const table = el("checkedTable");
+  const body = table.querySelector("tbody");
+  const empty = el("checkedEmpty");
+  body.innerHTML = "";
+  for (const item of checked) {
+    const tr = document.createElement("tr");
+    const title = document.createElement("td");
+    title.className = "title";
+    title.textContent = item.title || `ID ${item.rating_key}`;
+    const result = document.createElement("td");
+    const badge = document.createElement("span");
+    badge.className = `checked-result ${item.result}`;
+    badge.textContent = CHECK_RESULT_LABELS[item.result] || item.result;
+    result.appendChild(badge);
+    const detail = document.createElement("td");
+    detail.textContent = item.detail || "";
+    const date = document.createElement("td");
+    date.textContent = formatTime(item.checked_at);
+    const action = document.createElement("td");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary tiny";
+    button.textContent = "Снять метку";
+    button.disabled = !!(appState && appState.task && appState.task.running);
+    button.addEventListener("click", () => removeSubtitleCheck(item.rating_key));
+    action.appendChild(button);
+    tr.append(title, result, detail, date, action);
+    body.appendChild(tr);
+  }
+  table.style.display = checked.length ? "" : "none";
+  empty.style.display = checked.length ? "none" : "";
+}
+
+function renderExcluded(excluded) {
+  const table = el("excludedTable");
+  const body = table.querySelector("tbody");
+  const empty = el("excludedEmpty");
+  body.innerHTML = "";
+  for (const item of excluded) {
+    const tr = document.createElement("tr");
+    const title = document.createElement("td");
+    title.className = "title";
+    title.textContent = item.title || `ID ${item.rating_key}`;
+    const date = document.createElement("td");
+    date.textContent = formatTime(item.updated_at);
+    const action = document.createElement("td");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary tiny";
+    button.textContent = "Вернуть";
+    button.disabled = !!(appState && appState.task && appState.task.running);
+    button.addEventListener("click", () => restoreExcluded(item.rating_key));
+    action.appendChild(button);
+    tr.append(title, date, action);
+    body.appendChild(tr);
+  }
+  table.style.display = excluded.length ? "" : "none";
+  empty.style.display = excluded.length ? "none" : "";
+}
+
+async function removeSubtitleCheck(ratingKey) {
+  try {
+    await api("/api/remove-subtitle-check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating_key: ratingKey }),
+    });
+    setStatus("Метка снята. Запустите скан заново.");
+    await load();
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+}
+
+async function restoreExcluded(ratingKey) {
+  try {
+    await api("/api/restore-excluded", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating_key: ratingKey }),
+    });
+    setStatus("Тайтл возвращён. Запустите скан заново.");
+    await load();
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
 }
 
 function renderApplyErrors(lastApply, task) {
@@ -877,8 +1152,10 @@ function renderApplyErrors(lastApply, task) {
   }
   if (!errors.length) {
     box.style.display = "none";
+    if (el("errorsEmpty")) el("errorsEmpty").style.display = "";
     return;
   }
+  if (el("errorsEmpty")) el("errorsEmpty").style.display = "none";
 
   title.textContent = `Ошибки применения (${errors.length})`;
   for (const error of errors) {
@@ -925,6 +1202,7 @@ function renderState(state) {
     lastScanAt = state.last_scan_at;
     deselected.clear();
     expandedGroups.clear();
+    expandedShows.clear();
   }
   const settings = state.settings;
   if (!formDirty) {
@@ -935,7 +1213,10 @@ function renderState(state) {
     ? "Включено: при каждом сканировании изменения применяются автоматически."
     : "Выключено: изменения собираются в списке сверху и применяются вручную.";
   renderTask(state.task || {});
+  renderTabs(state);
   renderPending(state.pending || [], settings, state.task || {});
+  renderChecked(state.checked || []);
+  renderExcluded(state.excluded || []);
   renderApplyErrors(state.last_apply, state.task || {});
   const parts = [];
   if (state.last_scan_at) parts.push("Скан: " + formatTime(state.last_scan_at));
@@ -1023,18 +1304,36 @@ async function startScan() {
 async function applyChanges() {
   if (!appState || !appState.pending.length) return;
   const keys = [];
-  const skipKeys = [];
   for (const item of appState.pending) {
     const key = String(item.rating_key);
-    if (excluded.has(key)) skipKeys.push(item.rating_key);
-    else if (!deselected.has(key)) keys.push(item.rating_key);
+    if (excluded.has(key) || deselected.has(key)) continue;
+    keys.push(item.rating_key);
   }
-  if (!keys.length && !skipKeys.length) return;
+  if (!keys.length) return;
   try {
     await api("/api/apply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keys, skip_keys: skipKeys })
+      body: JSON.stringify({ keys, skip_keys: [] })
+    });
+    await load();
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+}
+
+async function excludeSelected() {
+  if (!appState || !appState.pending.length) return;
+  const skipKeys = [];
+  for (const item of appState.pending) {
+    if (excluded.has(String(item.rating_key))) skipKeys.push(item.rating_key);
+  }
+  if (!skipKeys.length) return;
+  try {
+    await api("/api/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keys: [], skip_keys: skipKeys })
     });
     await load();
   } catch (error) {
@@ -1137,6 +1436,26 @@ document.addEventListener("DOMContentLoaded", () => {
   el("scan").addEventListener("click", startScan);
   el("refresh").addEventListener("click", refreshState);
   el("apply").addEventListener("click", applyChanges);
+  el("excludeSelected").addEventListener("click", excludeSelected);
+  el("mainTabs").addEventListener("click", (event) => {
+    const button = event.target.closest(".tab");
+    if (!button || !appState) return;
+    activeTab = button.dataset.tab;
+    renderTabs(appState);
+  });
+  el("searchInput").addEventListener("input", () => {
+    searchQuery = el("searchInput").value;
+    rerenderPending();
+  });
+  document.querySelectorAll(".filter-chips .chip").forEach((button) => {
+    button.addEventListener("click", () => {
+      pendingFilter = button.dataset.filter;
+      document.querySelectorAll(".filter-chips .chip").forEach((other) => {
+        other.classList.toggle("active", other === button);
+      });
+      rerenderPending();
+    });
+  });
   el("resetExcluded").addEventListener("click", () =>
     armReset("resetExcluded", "/api/reset-excluded", "Сбросить метки «Исключить»")
   );
