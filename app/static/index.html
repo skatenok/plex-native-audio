@@ -320,36 +320,12 @@
 
   <section class="card">
     <h2>Настройки</h2>
-    <div class="grid">
+        <div class="grid">
       <label class="switch-row">
         <input type="checkbox" id="autoApply">
         <span>Автоматически применять изменения</span>
       </label>
       <p class="hint" id="applyHint">Выключено: изменения собираются в списке сверху и применяются вручную.</p>
-
-      <label class="switch-row">
-        <input type="checkbox" id="subtitlesSameLanguage">
-        <span>Субтитры, даже если язык аудио совпадает с языком субтитров</span>
-      </label>
-      <p class="hint" id="sameLangHint">Если выключено, субтитры ставятся только когда язык аудио отличается от языка субтитров.</p>
-
-      <label class="switch-row">
-        <input type="checkbox" id="trustUnknownSubtitles">
-        <span>Считать субтитры с языком «Unknown» правильными</span>
-      </label>
-      <p class="hint">Plex так помечает внешние субтитры без языкового кода. Если включено, дубль не скачивается.</p>
-
-      <label class="switch-row">
-        <input type="checkbox" id="keepSelectedForced">
-        <span>Не заменять выбранные forced-субтитры</span>
-      </label>
-      <p class="hint">Plex иногда помечает полный внешний SRT как forced. Уже выбранная такая дорожка останется.</p>
-
-      <label class="switch-row">
-        <input type="checkbox" id="plexSubtitleFallback">
-        <span>Если OpenSubtitles не сработал, искать субтитры через Plex</span>
-      </label>
-      <p class="hint">Использует встроенный поиск Plex (как в ручном меню). Нужен Plex Pass.</p>
 
       <label>Интервал сканирования, мин
         <input type="number" id="interval" min="1" max="1440">
@@ -359,62 +335,103 @@
         <input type="number" id="recentDays" min="0" max="3650">
         <span class="hint">0 — вся библиотека</span>
       </label>
-      <label>Язык аудиодорожки
-        <select id="audioMode">
-          <option value="original">Оригинальный язык тайтла</option>
-          <option value="fixed">Фиксированный язык</option>
-        </select>
-      </label>
-      <label id="audioLangRow">Язык аудио
-        <input type="text" id="audioLanguage" list="langs" placeholder="ru">
-      </label>
-      <label class="switch-row">
-        <input type="checkbox" id="preferAdultTracks">
-        <span>Предпочитать дорожки 18+ / uncensored</span>
-      </label>
-      <p class="hint">Если включено, дорожка с меткой 18+, uncensored или explicit остаётся выбранной и не заменяется обычной.</p>
-      <label>Язык субтитров
-        <input type="text" id="subtitleLanguage" list="langs" placeholder="ru">
-      </label>
-      <label>Кулдаун OpenSubtitles, дней
-        <input type="number" id="subtitleCooldown" min="0" max="3650">
-        <span class="hint">0 — без ограничения. Plex fallback кулдауном не блокируется.</span>
-      </label>
-      <label>Источник субтитров
-        <select id="subtitleProviderPriority">
-          <option value="opensubtitles,plex">Сначала OpenSubtitles, затем Plex</option>
-          <option value="plex,opensubtitles">Сначала Plex, затем OpenSubtitles</option>
-        </select>
-      </label>
-      <label>Приоритет релиза/провайдера
-        <input type="text" id="releasePriority" placeholder="Crunchyroll, SubsPlease, WEB-DL">
-        <span class="hint">Через запятую. Совпадения в названии/релизе получают приоритет.</span>
-      </label>
-      <label class="switch-row">
-        <input type="checkbox" id="matchRelease">
-        <span>Сопоставлять релиз с именем файла</span>
-      </label>
       <label>Метки-исключения
         <input type="text" id="ignoreLabels" placeholder="PNA_IGNORE, SKIP_ME">
         <span class="hint">Через запятую. Тайтлы и сериалы с любой из этих меток пропускаются.</span>
       </label>
     </div>
 
-    <h3>Приоритет выбора аудиодорожки</h3>
-    <p class="hint">Сверху — важнее. «Порядок в файле» добавляется автоматически, если его нет в списке.</p>
-    <ul id="priorityList" class="priority"></ul>
-    <div class="row">
-      <select id="priorityAdd"></select>
-      <button id="addPriority" class="secondary" type="button">Добавить критерий</button>
+    <div class="tabs" id="settingsTabs">
+      <button type="button" class="tab active" data-settings-tab="audio">Аудиодорожка</button>
+      <button type="button" class="tab" data-settings-tab="subtitles">Субтитры</button>
     </div>
 
-    <details>
-      <summary>Приоритет кодеков</summary>
-      <input type="text" id="codecPriority" placeholder="truehd, dts-hd, dts, eac3, ac3, aac">
-      <p class="hint">Через запятую, от лучшего к худшему. Используется, если в приоритете есть «Кодек».</p>
-    </details>
+    <div id="settingsAudioPanel">
+      <div class="grid">
+        <label>Язык аудиодорожки
+          <select id="audioMode">
+            <option value="original">Оригинальный язык тайтла</option>
+            <option value="fixed">Фиксированный язык</option>
+          </select>
+        </label>
+        <label id="audioLangRow">Язык аудио
+          <input type="text" id="audioLanguage" list="langs" placeholder="ru">
+        </label>
+        <label class="switch-row">
+          <input type="checkbox" id="preferAdultTracks">
+          <span>Предпочитать дорожки 18+ / uncensored</span>
+        </label>
+        <p class="hint">Если включено, дорожка с меткой 18+, uncensored или explicit остаётся выбранной и не заменяется обычной.</p>
+      </div>
 
-    <div class="actions">
+      <details>
+        <summary>Приоритет выбора аудиодорожки</summary>
+        <p class="hint">Сверху — важнее. «Порядок в файле» добавляется автоматически, если его нет в списке.</p>
+        <ul id="priorityList" class="priority"></ul>
+        <div class="row">
+          <select id="priorityAdd"></select>
+          <button id="addPriority" class="secondary" type="button">Добавить критерий</button>
+        </div>
+      </details>
+
+      <details>
+        <summary>Приоритет кодеков</summary>
+        <input type="text" id="codecPriority" placeholder="truehd, dts-hd, dts, eac3, ac3, aac">
+        <p class="hint">Через запятую, от лучшего к худшему. Используется, если в приоритете есть «Кодек».</p>
+      </details>
+    </div>
+
+    <div id="settingsSubtitlesPanel" style="display:none">
+      <div class="grid">
+        <label class="switch-row">
+          <input type="checkbox" id="subtitlesSameLanguage">
+          <span>Субтитры, даже если язык аудио совпадает с языком субтитров</span>
+        </label>
+        <p class="hint" id="sameLangHint">Если выключено, субтитры ставятся только когда язык аудио отличается от языка субтитров.</p>
+
+        <label class="switch-row">
+          <input type="checkbox" id="trustUnknownSubtitles">
+          <span>Считать субтитры с языком «Unknown» правильными</span>
+        </label>
+        <p class="hint">Plex так помечает внешние субтитры без языкового кода. Если включено, дубль не скачивается.</p>
+
+        <label class="switch-row">
+          <input type="checkbox" id="keepSelectedForced">
+          <span>Не заменять выбранные forced-субтитры</span>
+        </label>
+        <p class="hint">Plex иногда помечает полный внешний SRT как forced. Уже выбранная такая дорожка останется.</p>
+
+        <label class="switch-row">
+          <input type="checkbox" id="plexSubtitleFallback">
+          <span>Если OpenSubtitles не сработал, искать субтитры через Plex</span>
+        </label>
+        <p class="hint">Использует встроенный поиск Plex (как в ручном меню). Нужен Plex Pass.</p>
+
+        <label>Язык субтитров
+          <input type="text" id="subtitleLanguage" list="langs" placeholder="ru">
+        </label>
+        <label>Кулдаун OpenSubtitles, дней
+          <input type="number" id="subtitleCooldown" min="0" max="3650">
+          <span class="hint">0 — без ограничения. Plex fallback кулдауном не блокируется.</span>
+        </label>
+        <label>Источник субтитров
+          <select id="subtitleProviderPriority">
+            <option value="opensubtitles,plex">Сначала OpenSubtitles, затем Plex</option>
+            <option value="plex,opensubtitles">Сначала Plex, затем OpenSubtitles</option>
+          </select>
+        </label>
+        <label>Приоритет релиза/провайдера
+          <input type="text" id="releasePriority" placeholder="Crunchyroll, SubsPlease, WEB-DL">
+          <span class="hint">Через запятую. Совпадения в названии/релизе получают приоритет.</span>
+        </label>
+        <label class="switch-row">
+          <input type="checkbox" id="matchRelease">
+          <span>Сопоставлять релиз с именем файла</span>
+        </label>
+      </div>
+    </div>
+
+<div class="actions">
       <button id="save" type="button">Сохранить настройки</button>
     </div>
     <p id="saveMsg" class="msg"></p>
@@ -509,6 +526,7 @@ const expandedGroups = new Set();
 const expandedShows = new Set();
 let lastScanAt = null;
 let activeTab = "pending";
+let activeSettingsTab = "audio";
 let pendingFilter = "all";
 let searchQuery = "";
 
@@ -1030,6 +1048,14 @@ function applyErrorCount(state) {
   return count;
 }
 
+function renderSettingsTabs() {
+  document.querySelectorAll("#settingsTabs .tab").forEach((button) => {
+    button.classList.toggle("active", button.dataset.settingsTab === activeSettingsTab);
+  });
+  el("settingsAudioPanel").style.display = activeSettingsTab === "audio" ? "" : "none";
+  el("settingsSubtitlesPanel").style.display = activeSettingsTab === "subtitles" ? "" : "none";
+}
+
 function renderTabs(state) {
   const pending = state.pending || [];
   const checked = state.checked || [];
@@ -1443,6 +1469,13 @@ document.addEventListener("DOMContentLoaded", () => {
     activeTab = button.dataset.tab;
     renderTabs(appState);
   });
+  el("settingsTabs").addEventListener("click", (event) => {
+    const button = event.target.closest(".tab");
+    if (!button) return;
+    activeSettingsTab = button.dataset.settingsTab;
+    renderSettingsTabs();
+  });
+  renderSettingsTabs();
   el("searchInput").addEventListener("input", () => {
     searchQuery = el("searchInput").value;
     rerenderPending();
