@@ -255,6 +255,14 @@ class State:
             self._db.commit()
         return cursor.rowcount > 0
 
+    def set_excluded_title(self, rating_key: str, title: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "UPDATE excluded_items SET title=? WHERE rating_key=?",
+                (title, str(rating_key)),
+            )
+            self._db.commit()
+
     # -- Subtitle checks (forced / mislabelled forced) ------------------
     def get_subtitle_check(self, rating_key: str) -> dict[str, Any] | None:
         with self._lock:
@@ -317,6 +325,14 @@ class State:
                 "SELECT * FROM subtitle_checks ORDER BY checked_at DESC"
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def set_subtitle_check_title(self, rating_key: str, title: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "UPDATE subtitle_checks SET title=? WHERE rating_key=?",
+                (title, str(rating_key)),
+            )
+            self._db.commit()
 
     def remove_subtitle_check(self, rating_key: str) -> bool:
         with self._lock:

@@ -6,7 +6,7 @@
 простой веб-интерфейс, есть dry-run и ручное применение изменений.
 
 - 🐳 Готовый образ: [`skatenok/plex-native-audio`](https://hub.docker.com/repository/docker/skatenok/plex-native-audio/general)
-- 📦 Теги: `latest`, `0.3.43`
+- 📦 Теги: `latest`, `0.3.44`
 - 💻 Исходники: [github.com/skatenok/plex-native-audio](https://github.com/skatenok/plex-native-audio)
 
 Образ собран на Alpine Linux в два этапа. Внутри есть `ffmpeg` для ручной
@@ -462,6 +462,10 @@ language:
 - **Исключено** — исключённые тайтлы, можно вернуть один тайтл;
 - **Ошибки** — ошибки применения.
 
+Во всех вкладках названия показываются в формате `Сериал S01E02 - Серия` (для
+фильмов — `Название (год)`). Для старых меток, где было сохранено только ID,
+названия подтягиваются из Plex при запуске.
+
 Внутри «К применению» сериалы группируются по схеме **сериал → сезон → серия**.
 Если у сериала один сезон, заголовок сезона не показывается. Есть поиск по
 названию и фильтры «С forced» / «Ошибка проверки». Кнопки «Применить выбранные»
@@ -709,7 +713,7 @@ app/
   static/index.html
   state.py         SQLite: кэш, решения, кулдауны, processed_items
   main.py          CLI
-tests/             155 тестов
+tests/             156 тестов
 Dockerfile
 docker-entrypoint.sh
 docker-compose.yml

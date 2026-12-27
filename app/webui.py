@@ -102,7 +102,53 @@ class WebUI:
     def start(self) -> None:
         self._thread = threading.Thread(target=self._httpd.serve_forever, name="webui", daemon=True)
         self._thread.start()
+        threading.Thread(
+            target=self._backfill_titles,
+            name="webui-backfill-titles",
+            daemon=True,
+        ).start()
         log.info("Web UI started on http://%s:%s", self.host, self.port)
+
+    def _backfill_titles(self) -> None:
+        """Fill titles for old excluded/checked rows that only have a ratingKey."""
+        state = self.state
+        plex = getattr(self.engine, "plex", None)
+        if plex is None or not hasattr(state, "excluded_items"):
+            return
+        if not hasattr(state, "subtitle_checks"):
+            return
+        try:
+            excluded = [
+                row for row in state.excluded_items() if not row.get("title")
+            ]
+            checked = [
+                row for row in state.subtitle_checks() if not row.get("title")
+            ]
+        except Exception:
+            return
+        for row in excluded:
+            title = self._title_for_rating_key(plex, row.get("rating_key"))
+            if title:
+                state.set_excluded_title(str(row["rating_key"]), title)
+        for row in checked:
+            title = self._title_for_rating_key(plex, row.get("rating_key"))
+            if title:
+                state.set_subtitle_check_title(str(row["rating_key"]), title)
+        if excluded or checked:
+            log.info(
+                "Backfilled titles: excluded=%s checked=%s",
+                len(excluded),
+                len(checked),
+            )
+
+    @staticmethod
+    def _title_for_rating_key(plex, rating_key) -> str:
+        if not rating_key:
+            return ""
+        try:
+            return plex_title(plex.item(str(rating_key)))
+        except Exception:
+            return ""
 
     def stop(self) -> None:
         self._httpd.shutdown()

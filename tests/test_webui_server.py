@@ -213,6 +213,39 @@ def test_webui_subtitle_check_stores_mark(tmp_path, monkeypatch):
         state.close()
 
 
+def test_webui_backfills_titles_for_old_marks(tmp_path):
+    from app.state import State
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["ui_settings_path"] = str(tmp_path / "ui-settings.yaml")
+    cfg["plex"]["url"] = "http://plex"
+    cfg["plex"]["token"] = "token"
+
+    class Plex:
+        def item(self, key):
+            return {
+                "type": "episode",
+                "grandparentTitle": "Сериал",
+                "parentIndex": 1,
+                "index": 2,
+                "title": "Серия",
+            }
+
+    engine = FakeEngine()
+    engine.plex = Plex()
+    state = State(tmp_path / "state.db")
+    state.mark_excluded("42")
+    state.set_subtitle_check("42", "forced", cues=10)
+    webui = WebUI(cfg, engine, state=state, host="127.0.0.1", port=0)
+    try:
+        webui._backfill_titles()
+        assert state.excluded_items()[0]["title"] == "Сериал S01E02 - Серия"
+        assert state.subtitle_checks()[0]["title"] == "Сериал S01E02 - Серия"
+    finally:
+        state.close()
+        webui._httpd.server_close()
+
+
 def test_webui_individual_marks(tmp_path):
     from app.state import State
 
