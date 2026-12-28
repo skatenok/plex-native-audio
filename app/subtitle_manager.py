@@ -6,8 +6,11 @@ import logging
 import time
 from pathlib import Path
 
+import requests
+
 from .languages import canonical, language_matches, stream_language, to_iso3
 from .metadata import Target
+from .network import build_socks5_url
 from .opensubtitles import OpenSubtitlesClient, OpenSubtitlesError, OpenSubtitlesQuotaError, movie_hash
 from .planner import (
     ItemPlan,
@@ -233,72 +236,15 @@ class SubtitleManager:
                 allow_plex=not plex_first,
             )
 
-        upload_mode = self.cfg["subtitles"]["upload_mode"]
-        saved = 0
-        need_upload = upload_mode == "plex"
-        for part in plan.parts:
-            if not part.needs_subtitle:
-                continue
-            if upload_mode == "plex":
-                continue
-            container_path = map_plex_path(part.file, mappings)
-            if not container_path:
-                if upload_mode == "sidecar":
-                    plan.notes.append(f"no path mapping for {part.file}")
-                else:
-                    need_upload = True
-                continue
-            if not Path(container_path).exists():
-                # MEDIA_PATH or paths.mappings does not match the real library.
-                # Do not create a parallel directory tree in the wrong place.
-                log.warning(
-                    "Mapped media file not found: %s (check MEDIA_PATH and paths.mappings)",
-                    container_path,
-                )
-                if upload_mode == "sidecar":
-                    plan.notes.append(f"media file not found in container: {container_path}")
-                else:
-                    need_upload = True
-                continue
-            try:
-                save_sidecar(sidecar_path(container_path, self.subtitle_language), data)
-                saved += 1
-            except OSError as exc:
-                log.warning("Cannot write sidecar subtitle for %s: %s", part.file, exc)
-                need_upload = True
-
-        uploaded = False
-        if need_upload:
-            try:
-                upload_to_plex(
-                    self.plex,
-                    rating_key=rating_key,
-                    data=data,
-                    language=self.subtitle_language,
-                    filename=f"{file_stem(plan.parts[0].file)}.{self.subtitle_language}.srt"
-                    if plan.parts and plan.parts[0].file
-                    else None,
-                )
-                uploaded = True
-            except PlexError as exc:
-                if not saved:
-                    return self._failure(
-                        item,
-                        plan,
-                        target,
-                        f"subtitle upload failed: {exc}",
-                        f"upload-error: {exc}",
-                        allow_plex=not plex_first,
-                    )
-                plan.notes.append(f"subtitle upload failed: {exc}")
-
-        if not saved and not uploaded:
+        saved, uploaded, save_notes, save_error = self._store_subtitle_bytes(item, plan, data)
+        plan.notes.extend(save_notes)
+        if save_error:
             return self._failure(
                 item,
                 plan,
                 target,
-                "subtitle could not be saved (no writable mapping)",
-                "not-saved",
+                save_error,
+                "upload-error" if save_error.startswith("subtitle upload failed") else "not-saved",
                 allow_plex=not plex_first,
             )
 
@@ -313,6 +259,72 @@ class SubtitleManager:
         new_plan = build_plan(item, plan.target, self.cfg, title)
         new_plan.notes.append(f"subtitle downloaded ({'sidecar' if saved else 'plex upload'})")
         return item, new_plan, True
+
+    def _store_subtitle_bytes(
+        self,
+        item: dict,
+        plan: ItemPlan,
+        data: bytes,
+    ) -> tuple[int, bool, list[str], str]:
+        """Write sidecar and/or upload subtitle bytes according to upload_mode."""
+        rating_key = str(item.get("ratingKey"))
+        mappings = self.cfg["paths"]["mappings"]
+        upload_mode = self.cfg["subtitles"]["upload_mode"]
+        saved = 0
+        need_upload = upload_mode == "plex"
+        notes: list[str] = []
+        for part in plan.parts:
+            if not part.needs_subtitle:
+                continue
+            if upload_mode == "plex":
+                continue
+            container_path = map_plex_path(part.file, mappings)
+            if not container_path:
+                if upload_mode == "sidecar":
+                    notes.append(f"no path mapping for {part.file}")
+                else:
+                    need_upload = True
+                continue
+            if not Path(container_path).exists():
+                # MEDIA_PATH or paths.mappings does not match the real library.
+                # Do not create a parallel directory tree in the wrong place.
+                log.warning(
+                    "Mapped media file not found: %s (check MEDIA_PATH and paths.mappings)",
+                    container_path,
+                )
+                if upload_mode == "sidecar":
+                    notes.append(f"media file not found in container: {container_path}")
+                else:
+                    need_upload = True
+                continue
+            try:
+                save_sidecar(sidecar_path(container_path, self.subtitle_language), data)
+                saved += 1
+            except OSError as exc:
+                log.warning("Cannot write sidecar subtitle for %s: %s", part.file, exc)
+                need_upload = True
+
+        uploaded = False
+        upload_error = ""
+        if need_upload:
+            try:
+                upload_to_plex(
+                    self.plex,
+                    rating_key=rating_key,
+                    data=data,
+                    language=self.subtitle_language,
+                    filename=f"{file_stem(plan.parts[0].file)}.{self.subtitle_language}.srt"
+                    if plan.parts and plan.parts[0].file
+                    else None,
+                )
+                uploaded = True
+            except PlexError as exc:
+                upload_error = f"subtitle upload failed: {exc}"
+                if saved:
+                    notes.append(upload_error)
+        if not saved and not uploaded and not upload_error:
+            upload_error = "subtitle could not be saved (no writable mapping)"
+        return saved, uploaded, notes, upload_error
 
     # -- Plex fallback --------------------------------------------------
     def _failure(
@@ -382,16 +394,33 @@ class SubtitleManager:
             best.get("displayTitle") or best.get("title") or best.get("language") or best.get("key"),
             best.get("providerTitle") or "-",
         )
+        # Plex's own download can fail server-side (for example when PMS
+        # cannot reach OpenSubtitles or metadata.provider.plex.tv returns an
+        # error payload). Fetch the same candidate directly through the Plex
+        # metadata provider first; it also works through the configured SOCKS5
+        # proxy. Fall back to the local Plex download when that is unavailable.
+        direct = self._download_plex_provider_subtitle(best)
+        if direct:
+            item, plan, ok = self._store_plex_provider_subtitle(item, plan, direct)
+            if ok:
+                return item, plan, True
+
         subtitle_ids_before = self._subtitle_ids(item)
+        media_ids = [
+            str(media.get("id"))
+            for media in as_list(item.get("Media"))
+            if media.get("id") is not None
+        ]
         try:
             response = self.plex.download_subtitle(
                 rating_key,
                 str(best["key"]),
                 codec=best.get("codec"),
                 language=best.get("languageCode") or best.get("language"),
-                hearingImpaired=best.get("hearingImpaired"),
-                forced=best.get("forced"),
+                hearingImpaired=bool(best.get("hearingImpaired")),
+                forced=bool(best.get("forced")),
                 providerTitle=best.get("providerTitle"),
+                mediaItemID=media_ids[0] if media_ids else None,
             )
             if response:
                 log.debug("Plex subtitle download response for %s: %s", title, response)
@@ -424,8 +453,10 @@ class SubtitleManager:
                 timeout,
                 self._subtitle_stream_summary(item),
             )
-            plan.notes.append("Plex subtitle not indexed yet")
-            return item, build_plan(item, plan.target, self.cfg, title), False
+            new_plan = build_plan(item, plan.target, self.cfg, title)
+            new_plan.notes = list(plan.notes)
+            new_plan.notes.append("Plex subtitle not indexed yet")
+            return item, new_plan, False
 
         if to_bool(new_stream.get("forced")):
             # The on-demand search result was non-forced; Plex sometimes
@@ -438,11 +469,145 @@ class SubtitleManager:
                 "Plex subtitle for %s was downloaded but is not recognized as full",
                 title,
             )
+            new_plan.notes = list(plan.notes)
             new_plan.notes.append("Plex subtitle not recognized as full")
             return item, new_plan, False
 
         self.state.mark_subtitle_attempt(rating_key, "ok")
         new_plan.notes.append("subtitle downloaded via Plex")
+        return item, new_plan, True
+
+    def _subtitle_download_session(self) -> requests.Session:
+        session = requests.Session()
+        socks = (self.cfg.get("network") or {}).get("socks5") or {}
+        try:
+            proxy = build_socks5_url(
+                socks.get("address"),
+                socks.get("username"),
+                socks.get("password"),
+            )
+        except ValueError:
+            proxy = None
+        if proxy:
+            session.proxies.update({"http": proxy, "https": proxy})
+        return session
+
+    def _download_plex_provider_subtitle(self, stream: dict) -> bytes | None:
+        """Fetch a Plex on-demand search result directly from Plex's provider.
+
+        Plex normally downloads subtitles on the server itself, but on some
+        PMS builds the async download fails (error -56) while the candidate is
+        still valid. The search result carries sourceKey; metadata.provider
+        redirects it to the provider. Fetch it without forwarding the Plex
+        token to the provider.
+        """
+        source_key = str(stream.get("sourceKey") or "").strip()
+        token = str((self.cfg.get("plex") or {}).get("token") or "").strip()
+        if not source_key or not token:
+            return None
+        if not source_key.startswith("/"):
+            source_key = "/" + source_key
+        if not source_key.startswith("/library/streams/"):
+            return None
+        url = f"https://metadata.provider.plex.tv{source_key}"
+        session = self._subtitle_download_session()
+        timeout = int((self.cfg.get("plex") or {}).get("timeout") or 30)
+        name = (
+            stream.get("title")
+            or stream.get("displayTitle")
+            or source_key
+        )
+        response = None
+        for attempt in range(3):
+            try:
+                response = session.get(
+                    url,
+                    headers={"Accept": "*/*", "X-Plex-Token": token},
+                    timeout=timeout,
+                    allow_redirects=False,
+                )
+            except requests.RequestException as exc:
+                response = None
+                log.debug(
+                    "Plex provider subtitle request failed for %s (attempt %s): %s",
+                    name,
+                    attempt + 1,
+                    exc,
+                )
+            if response is not None and response.status_code not in (429, 500, 502, 503, 504):
+                break
+            if attempt < 2:
+                time.sleep(1)
+        if response is None:
+            return None
+        if not response.ok and response.status_code not in (301, 302, 303, 307, 308):
+            log.debug(
+                "Plex provider subtitle for %s returned HTTP %s",
+                name,
+                response.status_code,
+            )
+            return None
+        if response.status_code in (301, 302, 303, 307, 308):
+            location = response.headers.get("Location")
+            if not location:
+                return None
+            try:
+                response = session.get(
+                    location,
+                    headers={"Accept": "*/*"},
+                    timeout=max(timeout, 45),
+                    allow_redirects=True,
+                )
+            except requests.RequestException as exc:
+                log.debug("Plex provider subtitle download failed for %s: %s", name, exc)
+                return None
+        if not response.ok:
+            log.debug(
+                "Plex provider subtitle for %s returned HTTP %s",
+                name,
+                response.status_code,
+            )
+            return None
+        data = response.content
+        if len(data) > 5_000_000:
+            log.debug("Plex provider subtitle for %s is too large: %s bytes", name, len(data))
+            return None
+        if not looks_like_subtitle(data, int(self.cfg["subtitles"]["min_download_bytes"])):
+            log.debug(
+                "Plex provider subtitle for %s looks invalid: %s bytes",
+                name,
+                len(data),
+            )
+            return None
+        log.info("Fetched Plex provider subtitle for %s (%s bytes)", name, len(data))
+        return data
+
+    def _store_plex_provider_subtitle(
+        self,
+        item: dict,
+        plan: ItemPlan,
+        data: bytes,
+    ) -> tuple[dict, ItemPlan, bool]:
+        title = plan.title
+        rating_key = str(item.get("ratingKey"))
+        data = prepare_subtitle_bytes(data, bool(self.cfg["subtitles"]["convert_to_utf8"]))
+        if not looks_like_subtitle(data, int(self.cfg["subtitles"]["min_download_bytes"])):
+            return item, plan, False
+        saved, uploaded, notes, error = self._store_subtitle_bytes(item, plan, data)
+        plan.notes.extend(notes)
+        if error:
+            log.warning("Cannot save Plex provider subtitle for %s: %s", title, error)
+            plan.notes.append(error)
+            return item, plan, False
+        self.state.mark_subtitle_attempt(rating_key, "ok")
+        label = "sidecar" if saved else "plex upload"
+        try:
+            self.plex.refresh(rating_key)
+        except PlexError as exc:
+            log.debug("Refresh failed for %s: %s", title, exc)
+        item = self._wait_for_subtitles(rating_key, int(self.cfg["subtitles"]["refresh_timeout"]))
+        new_plan = build_plan(item, plan.target, self.cfg, title)
+        new_plan.notes.append(f"subtitle downloaded via Plex provider ({label})")
         return item, new_plan, True
 
     # -- shared helpers -------------------------------------------------
@@ -482,6 +647,8 @@ class SubtitleManager:
 
         # Keep Plex's own relevance order for ties. Explicit release terms and
         # text/non-SDH preferences only reorder when they actually differ.
+        # Do not use Plex's "score" here: it is provider popularity, not
+        # relevance, and often ranks unrelated releases of other shows higher.
         def plex_sort_key(stream: dict) -> tuple:
             return (
                 release_match_score(
@@ -501,7 +668,6 @@ class SubtitleManager:
                 ),
                 int(is_text_subtitle(stream)),
                 int(not is_hearing_impaired(stream)),
-                to_int(stream.get("score")),
             )
 
         usable.sort(key=plex_sort_key, reverse=True)

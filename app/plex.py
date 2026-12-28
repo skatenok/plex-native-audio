@@ -191,7 +191,14 @@ class PlexClient:
         caller for diagnostics.
         """
         params: dict[str, Any] = {"key": stream_key}
-        for key in ("codec", "language", "hearingImpaired", "forced", "providerTitle"):
+        for key in (
+            "codec",
+            "language",
+            "hearingImpaired",
+            "forced",
+            "providerTitle",
+            "mediaItemID",
+        ):
             value = extra.get(key)
             if value in (None, ""):
                 continue

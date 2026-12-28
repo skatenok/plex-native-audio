@@ -395,6 +395,143 @@ def test_plex_subtitle_forced_mislabel_is_trusted():
     assert engine.plex.calls[-1]["subtitle"] == "9"
 
 
+def test_plex_candidates_keep_plex_order_over_popularity_score():
+    engine = make_engine()
+    results = [
+        {
+            "key": "/library/streams/1",
+            "title": "Ghosts_(S03E04)_FOCS_RUS_SUB-orig",
+            "languageCode": "rus",
+            "codec": "srt",
+            "score": "414",
+            "sourceKey": "/library/streams/7069128",
+        },
+        {
+            "key": "/library/streams/2",
+            "title": "Dark.S03E04.GERMAN.1080p.NF.WEBRip.DDP5.1.x264-GHOSTS",
+            "languageCode": "rus",
+            "codec": "srt",
+            "score": "1159",
+        },
+    ]
+
+    usable = engine.subtitles._plex_usable_candidates(
+        results,
+        "Призраки S03E04",
+        "Ghosts.S03E04.1080p.WEB-DL.RGzsRutracker",
+    )
+
+    assert [stream["key"] for stream in usable] == [
+        "/library/streams/1",
+        "/library/streams/2",
+    ]
+
+
+class PlexProviderSubtitleFallback(PlexSubtitleFallback):
+    def __init__(self, before, after, data):
+        super().__init__(before, after)
+        self.data = data
+        self.uploads = []
+
+    def search_subtitles(self, rating_key, language):
+        self.searches.append(language)
+        return [
+            {
+                "key": "/library/streams/99",
+                "sourceKey": "/library/streams/7069128",
+                "languageCode": "rus",
+                "codec": "srt",
+                "title": "Ghosts_(S03E04)_FOCS_RUS_SUB-orig",
+                "score": "414",
+            }
+        ]
+
+    def upload_subtitle(self, rating_key, data, language, filename):
+        self.uploads.append(
+            {
+                "rating_key": rating_key,
+                "language": language,
+                "filename": filename,
+                "size": len(data),
+            }
+        )
+        self.downloaded = True
+
+
+def test_plex_provider_subtitle_is_uploaded_without_server_download():
+    before = item()
+    del before["Media"][0]["Part"][0]["Stream"][3]
+    after = copy.deepcopy(before)
+    after["Media"][0]["Part"][0]["Stream"].append(stream(9, 3, "rus", codec="srt"))
+    data = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n" * 10
+
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["plex"]["user_tokens"] = []
+    cfg["subtitles"]["plex_fallback"] = True
+    cfg["subtitles"]["upload_mode"] = "plex"
+    plex = PlexProviderSubtitleFallback(before, after, data)
+    engine = Engine(cfg, plex, resolver=None, os_client=FakeSubtitles(), state=FakeState())
+    engine.subtitles._download_plex_provider_subtitle = lambda stream: data
+
+    result = engine._process(before, Target(lang="ko", source="test"), apply=True)
+
+    assert plex.uploads == [
+        {
+            "rating_key": "100",
+            "language": "ru",
+            "filename": "a.ru.srt",
+            "size": len(data),
+        }
+    ]
+    assert plex.downloads == []
+    assert result.status == "downloaded+applied"
+
+
+class FakeHttpResponse:
+    def __init__(self, status_code, headers=None, content=b""):
+        self.status_code = status_code
+        self.headers = headers or {}
+        self.content = content
+        self.ok = 200 <= status_code < 400
+
+
+class FakeHttpSession:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def get(self, url, **kwargs):
+        self.calls.append({"url": url, **kwargs})
+        return self.responses.pop(0)
+
+
+def test_plex_provider_fetch_does_not_leak_plex_token_to_opensubtitles():
+    engine = make_engine()
+    engine.cfg["plex"]["token"] = "secret-plex-token"
+    srt = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n" * 10
+    session = FakeHttpSession(
+        [
+            FakeHttpResponse(
+                302,
+                {"Location": "https://www.opensubtitles.com/download/abc/test.srt"},
+            ),
+            FakeHttpResponse(200, content=srt),
+        ]
+    )
+    engine.subtitles._subtitle_download_session = lambda: session
+
+    data = engine.subtitles._download_plex_provider_subtitle(
+        {"sourceKey": "/library/streams/7069128", "title": "test"}
+    )
+
+    assert data == srt
+    assert session.calls[0]["url"] == "https://metadata.provider.plex.tv/library/streams/7069128"
+    assert session.calls[0]["headers"]["X-Plex-Token"] == "secret-plex-token"
+    assert session.calls[0]["allow_redirects"] is False
+    assert session.calls[1]["url"] == "https://www.opensubtitles.com/download/abc/test.srt"
+    assert "X-Plex-Token" not in session.calls[1]["headers"]
+
+
 def test_unknown_language_is_skipped():
     engine = make_engine()
     result = engine._process(item(), Target(lang=None, source="unknown"), apply=True)
